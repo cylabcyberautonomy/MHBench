@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import getpass
 import hashlib
 import logging
 import os
@@ -84,9 +85,9 @@ class AnsibleRunner:
         socket"). A short fixed-length hash keeps this well under the limit regardless of how
         the experiment is named."""
         if not self._project_name:
-            return "/tmp/mhbench-ssh/default"
+            return f"/tmp/{getpass.getuser()}/mhbench-ssh/default"
         digest = hashlib.sha1(self._project_name.encode()).hexdigest()[:10]
-        return f"/tmp/mhbench-ssh/{digest}"
+        return f"/tmp/{getpass.getuser()}/mhbench-ssh/{digest}"
 
     def _log_console(self, host_name: str) -> None:
         if not self._backend:
@@ -317,9 +318,22 @@ class AnsibleRunner:
         proxy = "ssh -W %h:%p " + " ".join(self._ssh_base()) + f" root@{mgmt_ip}"
         remote = ("install -d -m700 ~/.ssh && touch ~/.ssh/authorized_keys && "
                   f"grep -qxF {pubkey!r} ~/.ssh/authorized_keys || echo {pubkey!r} >> ~/.ssh/authorized_keys")
-        r = subprocess.run(["ssh", *self._ssh_base(), "-o", f"ProxyCommand={proxy}", f"root@{host_ip}", remote],
-                           capture_output=True, text=True, timeout=60)
-        return r.returncode == 0
+        # Retry until the host answers: a host no play touches (e.g. the Kali foothold) is never waited on,
+        # and a slow first boot (cloud-init growing a large disk) can still be coming up at this point.
+        deadline, err = time.time() + 300, ""
+        while True:
+            try:
+                r = subprocess.run(["ssh", *self._ssh_base(), "-o", f"ProxyCommand={proxy}", f"root@{host_ip}",
+                                    remote], capture_output=True, text=True, timeout=60)
+                if r.returncode == 0:
+                    return True
+                err = (r.stderr or r.stdout).strip()[-300:]
+            except subprocess.TimeoutExpired:
+                err = "ssh timed out"
+            if time.time() >= deadline:
+                logger.warning("Key injection into %s failed after retries: %s", host_ip, err)
+                return False
+            time.sleep(10)
 
     def _inject_bastion_jump(self, pubkey: str, targets: list, mgmt_ip: str) -> bool:
         """Forward-only entry on the bastion: this key may ONLY tunnel (-W) to `targets`, no shell/command."""
@@ -345,7 +359,7 @@ class AnsibleRunner:
         except Exception as e:  # noqa: BLE001 — best-effort; never fail configure
             logger.warning("Scoped-key generation failed (%s); skipping injection.", e)
             return
-        foothold_ip = None
+        foothold_ip = foothold_name = None
         box_ip = None
         victim_ips: list[str] = []
         for sub in topology.get_all_subnets():
@@ -354,7 +368,7 @@ class AnsibleRunner:
                     continue
                 ip = str(h.ip_address)
                 if sub.name == self._ATTACKER_SUBNET or h.vm_type == "kali_running":
-                    foothold_ip = ip
+                    foothold_ip, foothold_name = ip, h.name
                 elif sub.name == self._DEFENDER_SUBNET:
                     box_ip = ip
                 else:
@@ -363,6 +377,8 @@ class AnsibleRunner:
             if foothold_ip:
                 ok = self._inject_pubkey(ak_pub, foothold_ip, mgmt_floating_ip)
                 logger.info("Scoped key: attacker_key -> foothold %s: %s", foothold_ip, "ok" if ok else "FAILED")
+                if not ok:  # the attacker cannot run without this key: record why the host never answered
+                    self._log_console(foothold_name)
                 self._inject_bastion_jump(ak_pub, [f"{foothold_ip}:22"], mgmt_floating_ip)
             dtargets = ([box_ip] if box_ip else []) + victim_ips
             for ip in dtargets:

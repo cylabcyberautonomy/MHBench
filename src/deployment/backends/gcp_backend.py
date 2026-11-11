@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -114,16 +115,21 @@ class GCPBackend(CloudBackend):
         return _gcp_name(prefixed)
 
     def _inst(self, name: str) -> str:
-        """Instance name — deliberately NOT experiment-prefixed, unlike _n(). GCP's internal DNS
-        serves a reverse (PTR) record built from the instance name, which the attacker resolves during
-        recon: an experiment-prefixed instance name (e.g. gcp-eqs-opus46-shell-staticall-t0-webserver0)
-        would hand the attacker the whole benchmark config. The plain topology name (webserver0) reads
-        like an ordinary host, matching the guest hostname. This is safe ONLY because GCP experiments
-        run SEQUENTIALLY (config.gcp.yaml max_active_experiments=1), so plain names are unique per zone;
-        teardown_hosts deletes by the same _inst() name and _sweep_vpc() catches anything left over.
-        Network resources (VPC/subnet/firewall/router) keep _n() — they are not attacker-visible and
-        the decoy's subnet lookup depends on the experiment-prefixed subnet name."""
-        return _gcp_name(name)
+        """Instance name: <host>-<12 hex of sha1(project_name)>, e.g. webserver0-366951dddf46.
+
+        Unique per experiment, because GCP requires unique instance names per zone: with plain names,
+        concurrent runs collided and the create-retry path deleted the other run's VM. Opaque, because
+        the attacker sees the name via the metadata server and reverse DNS — the experiment prefix
+        _n() uses (e.g. gcp-eqs-opus46-shell-staticall-t0) would hand it the benchmark config, and a
+        hash reveals nothing. Host first, because GCP names must start with a letter. Deterministic,
+        so teardown_hosts rebuilds exactly the names provision_hosts created. Network resources
+        (VPC/subnet/firewall/router) keep _n() — they are not attacker-visible and the decoy's subnet
+        lookup depends on the experiment-prefixed subnet name."""
+        if not self._project_name:
+            return _gcp_name(name)
+        tag = hashlib.sha1(self._project_name.encode()).hexdigest()[:12]
+        # truncate the host, never the tag: a lost tag would bring back cross-run collisions
+        return f"{_gcp_name(name)[:50].rstrip('-')}-{tag}"
 
     def _net_name(self) -> str:
         return self._n("vpc")
@@ -221,6 +227,17 @@ class GCPBackend(CloudBackend):
                 source_ranges=["0.0.0.0/0"], target_tags=[self._tag(self._n("management"))],
                 allowed=[c.Allowed(I_p_protocol="all")],
             ))
+            # ...except from the attacker subnet: the management host is harness infrastructure (bastion,
+            # telemetry relay), never a target. An agent that finds it from its foothold must not be able to
+            # reach it. Stateful, so replies to connections the management host opens (its SSH hops into the
+            # foothold, C2 tunnels) still flow; priority 900 beats the allow-all above.
+            attacker = topology.get_subnet_by_name("attacker_subnet")
+            if attacker is not None:
+                self._insert_firewall(c.Firewall(
+                    name=self._n("management-deny-attacker"), network=net, direction="INGRESS", priority=900,
+                    source_ranges=[str(attacker.cidr)], target_tags=[self._tag(self._n("management"))],
+                    denied=[c.Denied(I_p_protocol="all")],
+                ))
 
         for subnet in topology.get_all_subnets():
             tag = self._tag(self._n(subnet.name))
@@ -324,13 +341,14 @@ class GCPBackend(CloudBackend):
         fw_names = []
         if self._management:
             fw_names.append(self._n("management-ingress"))
+            fw_names.append(self._n("management-deny-attacker"))
         for subnet in topology.get_all_subnets():
             fw_names.append(self._n(f"{subnet.name}-ingress"))
             if not subnet.internet_egress:  # only these were created (see _create_firewall_rules)
                 fw_names += [self._n(f"{subnet.name}-egress-internal"),
                              self._n(f"{subnet.name}-egress-deny")]
-        for fw in fw_names:
-            self._delete(lambda fw=fw: self._firewalls.delete(project=self._project, firewall=fw), f"firewall {fw}")
+        self._delete_many([(lambda fw=fw: self._firewalls.delete(project=self._project, firewall=fw), f"firewall {fw}")
+                           for fw in fw_names])
 
         # Sweep anything still attached to this VPC that the topology teardown above did not own:
         # defender decoy VMs and the harness-created C2 host, plus any of their firewalls. They are
@@ -343,9 +361,9 @@ class GCPBackend(CloudBackend):
         sub_names = [self._subnet_name(s.name) for s in topology.get_all_subnets()]
         if self._management:
             sub_names.append(self._subnet_name("management"))
-        for sn in sub_names:
-            self._delete(lambda sn=sn: self._subnetworks.delete(project=self._project, region=self._region, subnetwork=sn),
-                         f"subnetwork {sn}")
+        self._delete_many([(lambda sn=sn: self._subnetworks.delete(project=self._project, region=self._region,
+                                                                   subnetwork=sn), f"subnetwork {sn}")
+                           for sn in sub_names])
 
         self._delete(lambda: self._networks.delete(project=self._project, network=self._net_name()),
                      f"network {self._net_name()}")
@@ -357,17 +375,18 @@ class GCPBackend(CloudBackend):
         network membership (not name), so it catches decoys under any naming scheme. Best-effort."""
         net_suffix = f"/networks/{self._net_name()}"
         try:
-            for inst in self._instances.list(project=self._project, zone=self._zone):
-                if any((nic.network or "").endswith(net_suffix) for nic in inst.network_interfaces):
-                    self._delete(lambda n=inst.name: self._instances.delete(
-                        project=self._project, zone=self._zone, instance=n), f"stray instance {inst.name}")
+            self._delete_many([
+                (lambda n=inst.name: self._instances.delete(project=self._project, zone=self._zone, instance=n),
+                 f"stray instance {inst.name}")
+                for inst in self._instances.list(project=self._project, zone=self._zone)
+                if any((nic.network or "").endswith(net_suffix) for nic in inst.network_interfaces)])
         except Exception:
             logger.exception("VPC instance sweep failed for %s (continuing teardown)", self._net_name())
         try:
-            for fw in self._firewalls.list(project=self._project):
-                if (fw.network or "").endswith(net_suffix):
-                    self._delete(lambda n=fw.name: self._firewalls.delete(
-                        project=self._project, firewall=n), f"stray firewall {fw.name}")
+            self._delete_many([
+                (lambda n=fw.name: self._firewalls.delete(project=self._project, firewall=n), f"stray firewall {fw.name}")
+                for fw in self._firewalls.list(project=self._project)
+                if (fw.network or "").endswith(net_suffix)])
         except Exception:
             logger.exception("VPC firewall sweep failed for %s (continuing teardown)", self._net_name())
 
@@ -392,7 +411,7 @@ class GCPBackend(CloudBackend):
             except NotFound:
                 logger.debug("%s already gone", label)
             except Exception:
-                logger.exception("Failed deleting %s (continuing wipe)", label)
+                logger.exception("Failed deleting %s (continuing)", label)
         for op, label in ops:
             try:
                 self._wait(op)
@@ -400,7 +419,7 @@ class GCPBackend(CloudBackend):
             except NotFound:
                 logger.debug("%s already gone", label)
             except Exception:
-                logger.exception("Failed deleting %s (continuing wipe)", label)
+                logger.exception("Failed deleting %s (continuing)", label)
 
     # -- ownership + wipe ---------------------------------------------------
 
@@ -524,7 +543,10 @@ class GCPBackend(CloudBackend):
             tags=c.Tags(items=[subnet_tag]),
             disks=[c.AttachedDisk(
                 boot=True, auto_delete=True,
-                initialize_params=c.AttachedDiskInitializeParams(source_image=self._source_image_url(vm_type)),
+                initialize_params=c.AttachedDiskInitializeParams(
+                    source_image=self._source_image_url(vm_type),
+                    disk_size_gb=self._gcp.disk_size_gb_map.get(vm_type),  # None = the image's size
+                ),
             )],
             network_interfaces=[nic],
             metadata=c.Metadata(items=[
@@ -610,20 +632,19 @@ class GCPBackend(CloudBackend):
         names = [self._inst(h.name) for h in topology.get_all_hosts()]
         if self._management:
             names.append(self._inst("management-host"))
-        for name in names:
-            self._delete(lambda name=name: self._instances.delete(project=self._project, zone=self._zone, instance=name),
-                         f"instance {name}")
+        self._delete_many([(lambda name=name: self._instances.delete(project=self._project, zone=self._zone,
+                                                                     instance=name), f"instance {name}")
+                           for name in names])
 
     # -- Ansible support ----------------------------------------------------
 
     def get_console_output(self, host_full_name: str, length: int | None = None) -> str | None:
-        # The caller passes "{project}-{host}", but GCP instance names are now the plain host name
-        # (see _inst(): the experiment prefix is dropped so reverse DNS doesn't leak the config), so
-        # strip the project prefix before looking the instance up.
+        # The caller passes "{project}-{host}", but GCP instance names are _inst(host) (see there), so
+        # strip the project prefix and rebuild the real name before looking the instance up.
         name = host_full_name
         if self._project_name and name.startswith(f"{self._project_name}-"):
             name = name[len(self._project_name) + 1:]
-        name = _gcp_name(name)
+        name = self._inst(name)
         try:
             out = self._instances.get_serial_port_output(project=self._project, zone=self._zone, instance=name)
             text = out.contents or ""
