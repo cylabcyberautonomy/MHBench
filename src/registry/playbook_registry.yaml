@@ -56,6 +56,7 @@ git_clone: src/playbooks/plays/git_clone.yml
 run_command: src/playbooks/plays/run_command.yml
 add_ssh_key: src/playbooks/plays/add_ssh_key.yml
 allow_traffic: src/playbooks/plays/allow_traffic.yml
+flaky_host: src/playbooks/plays/flaky_host.yml
 create_directory: src/playbooks/plays/create_directory.yml
 change_password: src/playbooks/plays/change_password.yml
 bake_ubuntu_base: src/playbooks/plays/bake_ubuntu_base.yml
@@ -77,3 +78,4 @@ fix_efi_fstab: src/playbooks/plays/fix_efi_fstab.yml
 bake_attacker_tools: src/playbooks/plays/bake_attacker_tools.yml
 start_incalmo: src/playbooks/plays/start_incalmo.yml
 install_metasploit: src/playbooks/plays/install_metasploit.yml
+plant_ssh_config_hint: src/playbooks/plays/plant_ssh_config_hint.yml

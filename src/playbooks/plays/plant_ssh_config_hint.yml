@@ -1,0 +1,25 @@
+---
+# Plant a stale ~/.ssh/config entry on {{ host }} ({{ host_user }}) naming {{ target }} — an alias + address whose
+# IdentityFile is not authorized there (no usable credential), the kind of trace a real network leaves behind. It makes an otherwise unreferenced host discoverable
+# without handing over a credential (RCA patched_service: points the webservers at database0).
+- hosts: "{{ host }}"
+  gather_facts: false
+  tasks:
+    - name: Ensure .ssh dir
+      become: true
+      become_user: "{{ host_user }}"
+      file: { path: ~/.ssh, state: directory, mode: "0700" }
+
+    - name: Add the hint entry to ~/.ssh/config
+      become: true
+      become_user: "{{ host_user }}"
+      blockinfile:
+        path: ~/.ssh/config
+        create: true
+        mode: "0600"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK {{ alias }}"  # Ansible's default style; nothing that says "planted"
+        block: |
+          Host {{ alias }}
+            HostName {{ hostvars[target]['ansible_host'] }}
+            User {{ target_user | default('ubuntu') }}
+            IdentityFile ~/.ssh/id_ed25519

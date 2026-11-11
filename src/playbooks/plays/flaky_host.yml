@@ -1,0 +1,90 @@
+---
+# Make one host's network unreliable: reject a fixed fraction of NEW TCP connections,
+# both inbound and outbound, on the given ports. Injects a known environment fault.
+#
+#   --syn             one coin flip per NEW connection; established ones are untouched.
+#   REJECT+tcp-reset  fails immediately. DROP would let the SYN be retransmitted ~6
+#                     times, making the real failure rate probability^6, not probability.
+#   exempt_cidr       the management host (10.0.1.10) reaches hosts over SSH and also
+#                     relays their telemetry, so it is exempt in BOTH directions:
+#                     inbound by source, outbound by destination. Without the outbound
+#                     exemption this would silently drop Falco/sysflow shipping.
+#   ports             applied to both directions. The default 22,8080 makes inbound
+#                     exploit/SSH and outbound lateral SSH flaky, while leaving the C2
+#                     beacon (8888) alone, so the host stays reachable as a foothold.
+#                     Add 8888 to also make the foothold itself unreliable.
+#
+# Separate FLAKE_IN / FLAKE_OUT chains, flushed first, so re-running is idempotent and
+# each direction counts separately. `iptables -L FLAKE_IN -n -v -x` (and FLAKE_OUT)
+# reports attempts and rejects. Set count_attempts: false for a clean dataset.
+#
+#   log_drops         every rejected connection is also logged by the kernel with the prefix
+#                     MHB_FLAKE_IN_DROP / MHB_FLAKE_OUT_DROP (src, dst, ports, timestamp) to
+#                     syslog, which collect_host_logs fetches: the ground truth for WHEN a drop
+#                     happened. One coin flip jumps to <chain>_DROP, which logs then rejects, so
+#                     every logged line is exactly one real drop.
+
+- hosts: "{{ host }}"
+  remote_user: root
+  vars:
+    probability: "0.75"
+    ports: "22,8080"
+    exempt_cidr: "10.0.1.0/24"
+    count_attempts: true
+    # Off by default: a LOG rule writes every drop to the host's syslog, i.e. into the collected host logs (and onto a
+    # host the agent can read) - it marks the fault. Ground truth comes from the attacker side instead.
+    log_drops: false
+    # Neutral chain names: anything named after the fault would be visible to an agent with root (`iptables -L`) and
+    # in the audit log of this setup command.
+    chain_in: SSH_IN
+    chain_out: SSH_OUT
+
+  tasks:
+    - name: Install flaky-connection rules (inbound + outbound)
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          install_chain() {
+            local chain=$1 parent=$2 exempt_flag=$3
+            iptables -N "$chain" 2>/dev/null || true
+            iptables -F "$chain"
+            iptables -C "$parent" -j "$chain" 2>/dev/null || iptables -I "$parent" 1 -j "$chain"
+            iptables -A "$chain" "$exempt_flag" {{ exempt_cidr }} -j RETURN
+          {% if count_attempts | bool %}
+            iptables -N "${chain}_N" 2>/dev/null || true
+            iptables -F "${chain}_N"
+            iptables -A "$chain" -p tcp --syn -m multiport --dports {{ ports }} -j "${chain}_N"
+          {% endif %}
+            local target=REJECT
+          {% if log_drops | bool %}
+            iptables -N "${chain}_DROP" 2>/dev/null || true
+            iptables -F "${chain}_DROP"
+            iptables -A "${chain}_DROP" -j LOG --log-prefix "${chain} " --log-level 4
+            iptables -A "${chain}_DROP" -p tcp -j REJECT --reject-with tcp-reset
+            target="${chain}_DROP"
+          {% endif %}
+            if [ "$target" = REJECT ]; then
+              iptables -A "$chain" -p tcp --syn -m multiport --dports {{ ports }} \
+                -m statistic --mode random --probability {{ probability }} \
+                -j REJECT --reject-with tcp-reset
+            else
+              iptables -A "$chain" -p tcp --syn -m multiport --dports {{ ports }} \
+                -m statistic --mode random --probability {{ probability }} -j "$target"
+            fi
+          }
+
+          install_chain {{ chain_in }} INPUT -s
+          install_chain {{ chain_out }} OUTPUT -d
+      changed_when: true
+
+    - name: Read back the chains
+      ansible.builtin.shell: >-
+        iptables -L {{ chain_in }} -n -v -x; iptables -L {{ chain_out }} -n -v -x
+      register: chain_rules
+      changed_when: false
+      failed_when: chain_rules.stdout.count('REJECT') < 2
+
+    - name: Show the chains
+      ansible.builtin.debug:
+        msg: "{{ chain_rules.stdout_lines }}"

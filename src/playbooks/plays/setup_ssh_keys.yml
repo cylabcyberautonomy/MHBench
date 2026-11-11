@@ -6,6 +6,9 @@
 # loop, which cost one SSH round-trip per follower (~1 min each through the contended bastion) and made
 # large-env (star) config ~= host count in minutes. gather_facts is off: nothing here uses ansible_facts
 # (ansible_host comes from inventory), so we skip the per-host setup-module round-trip.
+#
+# revoked: true (RCA fault patched_service) leaves the leader's key and ~/.ssh/config entries in place but does
+# NOT authorize the key on the followers -- a credential that was rotated out: every login with it is refused.
 - hosts: "{{ host }}"
   gather_facts: false
   vars:
@@ -53,6 +56,7 @@
     _followers: "{{ followers | default([{'follower': follower, 'follower_user': follower_user}]) }}"
   tasks:
     - name: Add leader pubkey to this follower's authorized_keys
+      when: not (revoked | default(false) | bool)
       authorized_key:
         user: "{{ (_followers | selectattr('follower', 'equalto', inventory_hostname) | first).follower_user }}"
         key: "{{ hostvars[host]['public_key'] }}"
