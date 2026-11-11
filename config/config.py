@@ -71,6 +71,9 @@ class GCPConfig(BaseModel):
     image_map: dict[str, str] = {}
     # Default machine type for flavors not present in machine_type_map.
     default_machine_type: str = "e2-standard-2"
+    # vm_type -> boot disk size (GB). Unlisted vm_types get the source image's own size. Grow a disk
+    # when the VM needs room beyond its image (e.g. an attacker that pulls multi-GB Docker images).
+    disk_size_gb_map: dict[str, int] = {}
 
 
 class ManagementConfig(BaseModel):
