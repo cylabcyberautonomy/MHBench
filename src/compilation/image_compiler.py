@@ -25,7 +25,8 @@ rm -f /var/lib/dbus/machine-id 2>/dev/null || true
 truncate -s 0 /var/log/auth.log /var/log/syslog /var/log/audit/audit.log 2>/dev/null || true
 rm -f /var/log/cmdlog/* /var/log/netflow/* /root/.bash_history /home/*/.bash_history 2>/dev/null || true
 rm -f /root/.ssh/authorized_keys /etc/ssh/sshd_config.d/00-compile.conf 2>/dev/null || true
-shutdown -h now
+setsid sh -c 'sleep 1; shutdown -h now' >/dev/null 2>&1 < /dev/null &
+echo CLEANUP_SCHEDULED
 """
 
 
@@ -52,6 +53,7 @@ def compile_image(base_image: Path, playbooks: list[Path], output_path: Path, di
         subprocess.run(
             ["virt-customize", "-a", str(tmp),
              "--ssh-inject", f"root:string:{pub_key}",
+            "--run-command", "systemctl enable ssh",
              "--run-command",
              "printf 'PermitRootLogin prohibit-password\\n' > /etc/ssh/sshd_config.d/00-compile.conf"],
             check=True, capture_output=True,
@@ -89,7 +91,7 @@ runcmd:
             ["qemu-system-x86_64", *kvm, "-m", "4096", "-smp", "4",
              "-drive", f"file={tmp},format=qcow2,if=virtio",
              "-drive", f"file={workdir / 'seed.iso'},format=raw,if=virtio",
-             "-netdev", f"user,id=net0,hostfwd=tcp::{ssh_port}-:22",
+             "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22",
              "-device", "virtio-net-pci,netdev=net0",
              "-display", "none"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -151,17 +153,19 @@ runcmd:
                 )
 
         # Clean up VM internals and shut down
-        subprocess.run(
+        cleanup = subprocess.run(
             ["ssh", *_SSH_OPTS.split(), "-i", str(workdir / "key"),
              "-p", str(ssh_port), "root@127.0.0.1", _CLEANUP_AND_SHUTDOWN],
-            capture_output=True,
+            capture_output=True, text=True,
         )
+        if cleanup.returncode != 0:
+            raise RuntimeError(
+                f"VM cleanup failed (exit {cleanup.returncode}); refusing to produce an image: "
+                f"{cleanup.stderr.strip()}")
         try:
             proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            logger.warning("VM did not shut down cleanly — force-killing.")
-            proc.kill()
-            proc.wait()
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("VM did not shut down after cleanup; refusing to produce an image") from exc
 
     except Exception:
         if proc:
