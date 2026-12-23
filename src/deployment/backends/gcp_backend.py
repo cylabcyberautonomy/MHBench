@@ -363,8 +363,18 @@ class GCPBackend(CloudBackend):
     # -- hosts --------------------------------------------------------------
 
     def _build_instance(self, name: str, host_name: str, vm_type: str, flavor: str,
-                        subnet_name: str, subnet_tag: str, fixed_ip: str | None, external: bool):
+                        subnet_name: str, subnet_tag: str, fixed_ip: str | None, external: bool,
+                        host=None):
         c = self._compute
+        # A host that states its needs (vcpus / ram_gb / disk_gb) is sized to them; otherwise its flavor
+        # is mapped by config and the boot disk is created at image size.
+        from ..sizing import gcp_machine_type, is_sized
+        sized = host is not None and is_sized(host)
+        machine_type = (f"zones/{self._zone}/machineTypes/{gcp_machine_type(host.vcpus, host.ram_gb)}"
+                        if sized and (host.vcpus or host.ram_gb) else self._machine_type_url(flavor))
+        disk_params = c.AttachedDiskInitializeParams(source_image=self._source_image_url(vm_type))
+        if sized and host.disk_gb:
+            disk_params.disk_size_gb = host.disk_gb
         pub = self._public_key()
         ssh_meta = f"{self._gcp.ssh_user}:{pub}"
         if self._gcp.ssh_user != "root":
@@ -399,12 +409,9 @@ class GCPBackend(CloudBackend):
             name=name,
             # clean in-VM hostname (host-N.mhbench.internal), decoupled from the prefixed provider label
             hostname=f"{_gcp_name(host_name)}.mhbench.internal",
-            machine_type=self._machine_type_url(flavor),
+            machine_type=machine_type,
             tags=c.Tags(items=[subnet_tag]),
-            disks=[c.AttachedDisk(
-                boot=True, auto_delete=True,
-                initialize_params=c.AttachedDiskInitializeParams(source_image=self._source_image_url(vm_type)),
-            )],
+            disks=[c.AttachedDisk(boot=True, auto_delete=True, initialize_params=disk_params)],
             network_interfaces=[nic],
             metadata=c.Metadata(items=[
                 c.Items(key="ssh-keys", value=ssh_meta),
@@ -449,6 +456,7 @@ class GCPBackend(CloudBackend):
                 name=hname, host_name=host.name, vm_type=host.vm_type, flavor=host.flavor,
                 subnet_name=subnet.name, subnet_tag=self._tag(self._n(subnet.name)),
                 fixed_ip=str(host.ip_address) if host.ip_address else None, external=False,
+                host=host,
             )))
 
         # Create every VM CONCURRENTLY. Unlike OpenStack (whose shared bastion sshd, Neutron control
