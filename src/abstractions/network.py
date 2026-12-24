@@ -27,6 +27,13 @@ class Host(BaseModel):
     name: str
     vm_type: str
     flavor: str = "m1.small"
+    # What the host needs, as an alternative to `flavor`: when any is set, the backend sizes the VM to
+    # them (src/deployment/sizing.py) and `flavor` is ignored (on GCP it still picks the machine type when only
+    # disk_gb is set). Lets a host state its needs once for every backend, where a flavor name means
+    # whatever each cloud's config maps it to.
+    vcpus: int | None = None
+    ram_gb: int | None = None
+    disk_gb: int | None = None
     ip_address: IPv4Address | None = None
     extra_interfaces: list[HostInterface] = Field(default_factory=list)
 

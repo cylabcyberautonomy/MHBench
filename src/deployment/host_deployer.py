@@ -52,6 +52,17 @@ class HostDeployer:
     def _n(self, name: str) -> str:
         return f"{self._project_name}-{name}" if self._project_name else name
 
+    def _flavor_of(self, host: Host):
+        """The flavor a host is created with: the smallest one covering its stated needs (vcpus / ram_gb /
+        disk_gb) when it states any, else the one its `flavor` names."""
+        from .sizing import is_sized, pick_flavor
+        if is_sized(host):
+            return pick_flavor(list(self._conn.compute.flavors()), host.vcpus, host.ram_gb, host.disk_gb)
+        flavor = self._conn.compute.find_flavor(host.flavor)
+        if not flavor:
+            raise RuntimeError(f"Flavor '{host.flavor}' not found in OpenStack.")
+        return flavor
+
     def _log_instance_info(self, name: str, server, flavor, image) -> None:
         img_size = getattr(image, "size", None)
         img_size_str = f"{img_size / 1e9:.2f} GB" if img_size else "unknown"
@@ -151,16 +162,16 @@ class HostDeployer:
         # and starves behind a swarm of m1.small VMs otherwise. It also has the SMALLEST image, so the old
         # image-size sort put it dead last (in the most-loaded final batch) — the exact starvation we saw.
         # Flavor size dominates the order; image size is only the tiebreak among equal flavors.
-        flavor_ram = {fl: getattr(self._conn.compute.find_flavor(fl), "ram", 0) or 0 for fl in {h.flavor for h in all_hosts}}
+        flavor_ram = {h.name: getattr(self._flavor_of(h), "ram", 0) or 0 for h in all_hosts}
         img_size = {vt: getattr(self._conn.image.find_image(self._online.get_base_image(vt)), "size", 0) or 0
                     for vt in {h.vm_type for h in all_hosts}}
-        hosts = sorted(all_hosts, key=lambda h: (flavor_ram[h.flavor], img_size[h.vm_type]), reverse=True)
+        hosts = sorted(all_hosts, key=lambda h: (flavor_ram[h.name], img_size[h.vm_type]), reverse=True)
         # Tier the batches by flavor size: a batch never mixes a bigger flavor with smaller ones. We block
         # per batch (wait for ACTIVE), so the m2.large attacker gets its own tier and fully comes up BEFORE
         # the m1.small swarm is even created — otherwise the small hosts, which boot faster, reach ACTIVE first.
         batches: list[list[Host]] = []
         for host in hosts:
-            if batches and len(batches[-1]) < _BATCH_SIZE and flavor_ram[batches[-1][0].flavor] == flavor_ram[host.flavor]:
+            if batches and len(batches[-1]) < _BATCH_SIZE and flavor_ram[batches[-1][0].name] == flavor_ram[host.name]:
                 batches[-1].append(host)
             else:
                 batches.append([host])
@@ -174,9 +185,7 @@ class HostDeployer:
                 if not image:
                     raise RuntimeError(f"Image '{base_image_name}' not found in Glance.")
 
-                flavor = self._conn.compute.find_flavor(host.flavor)
-                if not flavor:
-                    raise RuntimeError(f"Flavor '{host.flavor}' not found in OpenStack.")
+                flavor = self._flavor_of(host)
 
                 subnet = topology.get_subnet_for_host(host)
                 if not subnet:
@@ -410,9 +419,7 @@ class HostDeployer:
         image = self._conn.image.find_image(base_image_name)
         if not image:
             raise RuntimeError(f"Image '{base_image_name}' not found in Glance.")
-        flavor = self._conn.compute.find_flavor(host.flavor)
-        if not flavor:
-            raise RuntimeError(f"Flavor '{host.flavor}' not found in OpenStack.")
+        flavor = self._flavor_of(host)
         os_net = self._conn.network.find_network(self._n(subnet.name), project_id=self._project_id)
         if not os_net:
             raise RuntimeError(f"OpenStack network '{self._n(subnet.name)}' not found.")

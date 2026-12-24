@@ -186,6 +186,7 @@ backends — only `config.yaml` changes.
 | internet egress for private VMs | a Cloud Router + Cloud NAT |
 | management host floating IP | the management instance's external IP |
 | OpenStack flavor (e.g. `m1.small`) | GCP machine type (via `gcp.machine_type_map`) |
+| host `vcpus` / `ram_gb` / `disk_gb` (optional, replace `flavor`) | the smallest machine type that covers them, and a boot disk of `disk_gb` |
 | compiled image (e.g. `ubuntu_base`) | GCP image `ubuntu-base` (RFC1035-sanitized; override with `gcp.image_map`) |
 
 Every resource is prefixed with `--project-name` exactly as on OpenStack, so
