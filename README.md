@@ -77,6 +77,8 @@ Every other section ships with working defaults — see the inline comments in [
 - **Playbook registry** ([src/registry/playbook_registry.yaml](src/registry/playbook_registry.yaml)) — named Ansible plays available to both registries.
 - **Environment spec** — a JSON file under [environments/](environments/) describing networks, subnets, hosts, and the VM type for each host. Examples live in [environments/non-generated/](environments/non-generated/) and [environments/generated/](environments/generated/).
 
+The optional [routing section](docs/routing.md) describes BGP routers, peering links, prefix policies, and end-host gateways for OpenStack. Omit it to retain the existing provider networking.
+
 ## CLI
 
 All commands accept `--config PATH` (default `config/config.yaml`) and `-v/--verbose`. Run `mhbench --help` or `mhbench <command> --help` to see every option.
@@ -170,11 +172,7 @@ v3_MHBench/
 
 ## Backends
 
-MHBench provisions through a single `CloudBackend` interface, chosen by the
-`backend:` config key. The OpenStack path is unchanged from earlier versions;
-the Google Cloud path implements the same interface with GCP primitives. The
-CLI, Ansible configuration, topology specs, and registries are identical across
-backends — only `config.yaml` changes.
+MHBench provisions through a single `CloudBackend` interface, chosen by the `backend:` config key. OpenStack and Google Cloud implement this interface using their own networking and compute primitives. For environments without a routing section, the CLI, Ansible configuration, topology specs, and registries are identical across backends — only `config.yaml` changes. BGP routing specifications require OpenStack.
 
 ### How the GCP backend maps a topology
 
