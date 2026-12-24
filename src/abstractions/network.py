@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from ipaddress import IPv4Address, IPv4Network
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
+
+from src.abstractions.routing import RoutingConfig
 
 
 class SubnetConnection(BaseModel):
@@ -69,6 +71,13 @@ class NetworkTopology(BaseModel):
     networks: list[Network] = Field(default_factory=list)
     subnet_connections: list[SubnetConnection] = Field(default_factory=list)
     playbooks: list[PlaybookRef] = Field(default_factory=list)
+    routing: RoutingConfig | None = None
+
+    @model_validator(mode="after")
+    def validate_routing(self) -> NetworkTopology:
+        if self.routing is not None:
+            self.routing.validate_topology(self)
+        return self
 
     def get_all_hosts(self) -> list[Host]:
         return [h for net in self.networks for sub in net.subnets for h in sub.hosts]
@@ -81,3 +90,6 @@ class NetworkTopology(BaseModel):
 
     def get_subnet_for_host(self, host: Host) -> Subnet | None:
         return next((s for s in self.get_all_subnets() if host in s.hosts), None)
+
+    def get_host_by_name(self, name: str) -> Host | None:
+        return next((h for h in self.get_all_hosts() if h.name == name), None)
