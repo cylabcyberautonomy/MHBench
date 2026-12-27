@@ -99,8 +99,10 @@ How to do it:
    exceptions. Add the rule to `scenarios/RULES.md`.
 4. Change Arena's attackers **before** removing the callbacks. Their implants connect straight to the attacker's machine,
    so without support for the web proxy those experiments stop working. This is a change in the Arena repository.
-5. Keep the older topologies in `environments/` as they are, unless we decide otherwise. Removing the callbacks there
-   would change results that people may already compare with.
+5. Leave the older topologies in `environments/` as they are (decided on 2026-12-26), because closing them would change
+   results that people may already compare with. The stricter rules apply only to topologies compiled from a scenario, so
+   `ingress_rules` has to tell the two apart. The management host on Google Cloud is fixed for all of them: that opening
+   is a difference between the clouds, not part of any topology.
 
 **Done when** no route in the network view exists without a described connection or a named exception, `verify` confirms
 it on both clouds, and an implant on an internal server reaches the attacker through the proxy but not directly.
