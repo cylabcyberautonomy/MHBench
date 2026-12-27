@@ -361,3 +361,10 @@ def test_compiled_scenarios_are_up_to_date():
         if compiled.exists():
             assert NetworkTopology.model_validate_json(compiled.read_text()) == to_topology(Scenario.load(file)), \
                 "run: mhbench scenario compile"
+
+
+def test_the_plan_covers_every_gap_once():
+    plan = Path("docs/cisa_aa24_326a_plan.md").read_text()
+    closed = [key for line in re.findall(r"^Closes (`.*)$", plan, re.M) for key in re.findall(r"`(\w+)`", line)]
+    assert len(closed) == len(set(closed))
+    assert set(yaml.safe_load(COVERAGE.read_text())["gaps"]) <= set(closed)

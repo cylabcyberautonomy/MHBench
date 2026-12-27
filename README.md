@@ -171,6 +171,7 @@ gives the same page.
 
 Scenarios must follow [the rules](scenarios/RULES.md), first of all: no simplifications. An environment that breaks a
 rule is not compiled or deployed.
+The [plan for the CISA environment](docs/cisa_aa24_326a_plan.md) lists what is still to be built.
 
 A part marked `stated` needs a `passage`: the source's own words. `source_text` names a file with the source's text, and
 a scenario with a passage that is not in it word for word does not load.
