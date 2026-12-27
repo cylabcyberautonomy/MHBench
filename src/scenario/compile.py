@@ -68,6 +68,13 @@ def _playbooks(s: Scenario) -> list[PlaybookRef]:
         plays.append(play("setup_ssh_keys", host=t.host, host_user=t.user, followers=followers))
     plays += [play("add_data", host=a.host, host_user=a.user, path=a.path) for a in s.assets]
 
+    plays += [play(x.play, host=x.controllers[0], domain=x.name, controllers=x.controllers, members=x.members,
+                   trusts=x.trusts, admins=x.admins, unconstrained_delegation=x.unconstrained_delegation,
+                   policies=x.policies, accounts=[a.model_dump(mode="json", exclude={"basis", "note", "passage", "domain"})
+                                                  for a in s.domain_accounts if a.domain == x.name], **x.args)
+              for x in s.domains if x.play]
+    plays += [play(x.play, host=x.host, user=x.user, path=x.path, account=x.account, **x.args)
+              for x in s.certificates if x.play]
     by_id = {x.id: x for x in s.services}
 
     done: list[str] = []
@@ -87,12 +94,17 @@ def _playbooks(s: Scenario) -> list[PlaybookRef]:
             plays.append(play("web_proxy", host=x.host, service_port=x.port))
         elif x.play:
             plays.append(play(x.play, host=x.host, service_port=x.port, user=x.user, **x.args))
+    plays += [play(x.play, host=x.host, user=x.user, manages=x.manages, **x.args) for x in s.controls if x.play]
+    plays += [play(x.play, host=h, mode=x.mode, **x.args) for x in s.protections if x.play for h in x.hosts]
+    for x in (e for e in s.events if e.play):
+        timing = {k: v for k in ("at", "every", "lasts", "trigger", "moves_to", "user") if (v := getattr(x, k)) not in (None, "")}
+        plays += [play(x.play, host=h, **timing, **x.args) for h in x.hosts]
     return plays
 
 
 def image_services(host: str, image: str) -> list[Service]:
     """What an image runs from boot, whatever the scenario says."""
-    if image == "kali":
+    if image == "kali" or image.startswith("windows"):
         return []
     found = [Service(host=host, name="ssh", port=22, user="root", kind="ssh", basis="topology")]
     if image.startswith("webserver"):
@@ -110,6 +122,11 @@ def with_image_contents(s: Scenario) -> Scenario:
     for h in s.hosts:
         have = {x.port for x in s.services if x.host == h.name}
         s.services += [x for x in image_services(h.name, h.image) if x.port not in have]
+        if h.windows:
+            controller = any(h.name in d.controllers for d in s.domains)
+            ports = {445: "file_sharing"} | ({88: "kerberos", 389: "directory"} if controller else {})
+            s.services += [Service(host=h.name, name=name, port=port, user="root", kind="windows", basis="topology")
+                           for port, name in ports.items() if port not in have]
         users = {a.user for a in s.accounts if a.host == h.name}
         extra = ["root"] + (["tomcat"] if h.image.startswith("webserver") else [])
         s.accounts += [Account(host=h.name, user=u, kind="system" if u == "root" else "service", exists=True,

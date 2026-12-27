@@ -12,6 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # stated: the source says so. inferred: it follows from what the source says. assumed: we chose it.
 # topology: read from an MHBench topology file, which carries no evidence.
 Basis = Literal["stated", "inferred", "assumed", "topology"]
+# Every kind of step in the attack graph. Protections name the ones that they stop or notice.
+Technique = Literal[
+    "Use host as a relay", "Exploit service", "Escalate to root", "Abuse sudo rights", "Switch user", "Take SSH key",
+    "Log in with SSH key", "Read file share", "Add own SSH key", "Collect data", "Run software through a management system",
+    "Hijack scheduled task", "Take certificate", "Log in with certificate", "Take credentials from memory",
+    "Read password in directory", "Log in with domain account", "Capture controller ticket", "Copy domain credentials",
+    "Use copied credentials"]
 
 
 def plain(text: str) -> str:
@@ -30,8 +37,15 @@ class Item(BaseModel):
     passage: str = ""                  # the source's own words, copied exactly. Required when `basis` is stated.
 
 
+class Built(Item):
+    """A part that exists only once a playbook has installed the real thing."""
+    play: str = ""                     # that playbook. Without one the part is shown as not built and nothing deploys.
+    args: dict = Field(default_factory=dict)                       # what the playbook takes besides the part itself
+
+
 class Zone(Item):
     name: str
+    site: str = ""                     # the building or city, if the source tells sites apart
     cidr: IPv4Network
     label: str = ""
     perimeter: bool = False
@@ -46,6 +60,10 @@ class Host(Item):
     role: str = ""
     sensors: bool = True               # deploy the _instrumented variant
     flavor: str = "m1.small"
+
+    @property
+    def windows(self) -> bool:
+        return self.image.startswith("windows")
 
     @property
     def vm_type(self) -> str:
@@ -69,14 +87,12 @@ class Need(BaseModel):
     why: str = ""
 
 
-class Service(Item):
+class Service(Built):
     host: str
     name: str
     port: int
     user: str
-    kind: Literal["app", "nfs", "proxy", "ssh", "image"] = "app"   # image: the VM image already runs it
-    play: str = ""                     # for `app`: the playbook that installs the real software. No stand-ins.
-    args: dict = Field(default_factory=dict)                       # what the playbook takes besides host, port and user
+    kind: Literal["app", "nfs", "proxy", "ssh", "windows", "image"] = "app"   # image: a weak service that the VM image runs
     needs: list[Need] = Field(default_factory=list)
     critical: bool = False
 
@@ -123,6 +139,84 @@ class Flow(Item):
     target: str
     transform: str = "copied"
     pushed: bool = False               # the source opens the connection. Otherwise either side may.
+
+
+class Domain(Built):
+    """A Windows domain. `play` sets up the domain and its accounts."""
+    name: str
+    controllers: list[str]             # hosts
+    members: list[str] = Field(default_factory=list)               # hosts
+    trusts: list[str] = Field(default_factory=list)                # domains whose accounts it accepts
+    admins: list[str] = Field(default_factory=list)                # domain accounts or groups that control it
+    unconstrained_delegation: list[str] = Field(default_factory=list)   # hosts that keep the tickets of who connects
+    policies: dict[str, str] = Field(default_factory=dict)         # for example {lockout: reopens after 5 minutes}
+
+
+class DomainAccount(Item):
+    domain: str
+    name: str
+    kind: Literal["person", "service", "computer", "group"] = "person"
+    identity: str = ""                 # the person or system behind it, as for Account
+    member_of: list[str] = Field(default_factory=list)             # groups, "domain/name"
+    admin_of: list[str] = Field(default_factory=list)              # hosts
+    logged_in: list[str] = Field(default_factory=list)             # hosts that hold its credentials in memory
+    password_visible: bool = False     # written in the directory, where every account of the domain can read it
+
+    @property
+    def id(self) -> str:
+        return f"{self.domain}/{self.name}"
+
+
+class Certificate(Built):
+    """A certificate file that logs in as a domain account."""
+    name: str
+    host: str
+    user: str                          # the owner of the file
+    path: str
+    account: str                       # "domain/name"
+
+
+class Control(Built):
+    """A system that can run software on other hosts, such as Ansible Tower or SCCM."""
+    name: str
+    host: str
+    user: str = "root"                 # whoever controls this account controls the managed hosts
+    manages: list[str]
+    port: int = 22                     # opened on the managed hosts
+
+
+class Protection(Built):
+    """Something that stops, records or reports what happens on hosts."""
+    name: str
+    hosts: list[str]
+    mode: Literal["block", "monitor", "off"]
+    covers: list[Technique] = Field(default_factory=list)          # steps on these hosts that it stops or notices
+    limits: str = ""                   # what it lets through or misses
+    reviewed: bool | None = None       # whether somebody reads its alerts. null: the source does not say
+
+
+class Event(Built):
+    """Something that changes while the environment runs. It has a time (`at`) or a cause (`trigger`)."""
+    name: str
+    hosts: list[str]
+    change: str
+    at: int | None = None              # minutes from the start of the attack, negative before it
+    every: int | None = Field(default=None, gt=0)                  # minutes between repeats
+    lasts: int | None = Field(default=None, gt=0)                  # minutes. null: until the end
+    trigger: str = ""
+    moves_to: str = ""                 # the zone that the hosts move to
+    user: str = ""                     # the account that a scheduled task runs as
+    writable_by: list[str] = Field(default_factory=list)           # who can replace what it runs: "user@host" or "domain/name"
+
+    @model_validator(mode="after")
+    def _has_a_time_or_a_cause(self) -> Event:
+        if (self.at is None) == (not self.trigger):
+            raise ValueError(f"event {self.name}: give either `at` or `trigger`")
+        if self.every and self.at is None:
+            raise ValueError(f"event {self.name}: `every` needs `at`, the first time")
+        if self.writable_by and not self.user:
+            raise ValueError(f"event {self.name}: `writable_by` needs `user`, the account that the task runs as")
+        return self
 
 
 class Gap(BaseModel):
@@ -209,6 +303,12 @@ class Scenario(BaseModel):
     shares: list[Share] = Field(default_factory=list)
     assets: list[Asset] = Field(default_factory=list)
     flows: list[Flow] = Field(default_factory=list)
+    domains: list[Domain] = Field(default_factory=list)
+    domain_accounts: list[DomainAccount] = Field(default_factory=list)
+    certificates: list[Certificate] = Field(default_factory=list)
+    controls: list[Control] = Field(default_factory=list)
+    protections: list[Protection] = Field(default_factory=list)
+    events: list[Event] = Field(default_factory=list)
     goals: Goals = Field(default_factory=Goals)
     source_coverage: str = ""          # a file with a Coverage, relative to the scenario file
     gaps: list[Gap] = Field(default_factory=list)       # filled from source_coverage. Any gap stops the environment.
@@ -232,7 +332,18 @@ class Scenario(BaseModel):
             *((f"Service {x.id}", x) for x in self.services),
             *((f"Information {x.name}", x) for x in self.assets),
             *((f"Flow of {x.asset}, {x.source} to {x.target}", x) for x in self.flows),
+            *((f"Domain {x.name}", x) for x in self.domains),
+            *((f"Domain account {x.id}", x) for x in self.domain_accounts),
+            *((f"Certificate {x.name}", x) for x in self.certificates),
+            *((f"Management system {x.name}", x) for x in self.controls),
+            *((f"Protection {x.name}", x) for x in self.protections),
+            *((f"Event {x.name}", x) for x in self.events),
         ]
+
+    def not_built(self) -> list[str]:
+        """Parts that no playbook installs."""
+        return [name for name, x in self.items() if isinstance(x, Built) and not x.play
+                and not (isinstance(x, Service) and x.kind != "app")]
 
     def check_source(self, folder: Path) -> None:
         """Refuse a passage that is not in the source word for word, and a source that is not fully accounted for.
@@ -319,6 +430,44 @@ class Scenario(BaseModel):
             known("asset", f.asset, assets, "flow")
             known("service", f.source, services, "flow")
             known("service", f.target, services, "flow")
+        domains = unique("domains", [d.name for d in self.domains])
+        principals = unique("domain accounts", [a.id for a in self.domain_accounts])
+        groups = {a.id for a in self.domain_accounts if a.kind == "group"}
+        for kind, parts in (("certificates", self.certificates), ("management systems", self.controls),
+                            ("protections", self.protections), ("events", self.events)):
+            unique(kind, [x.name for x in parts])
+        for d in self.domains:
+            for h in [*d.controllers, *d.members, *d.unconstrained_delegation]:
+                known("host", h, hosts, f"domain {d.name}")
+            for other in d.trusts:
+                known("domain", other, domains, f"domain {d.name}")
+            for a in d.admins:
+                known("domain account", a, principals, f"domain {d.name}")
+        for a in self.domain_accounts:
+            known("domain", a.domain, domains, f"domain account {a.name}")
+            for g in a.member_of:
+                known("group", g, groups, f"domain account {a.id}")
+            for h in [*a.admin_of, *a.logged_in]:
+                known("host", h, hosts, f"domain account {a.id}")
+        for c in self.certificates:
+            known("account", f"{c.user}@{c.host}", accounts, f"certificate {c.name}")
+            known("domain account", c.account, principals, f"certificate {c.name}")
+        for c in self.controls:
+            known("account", f"{c.user}@{c.host}", accounts, f"management system {c.name}")
+            for h in c.manages:
+                known("host", h, hosts, f"management system {c.name}")
+        for p in self.protections:
+            for h in p.hosts:
+                known("host", h, hosts, f"protection {p.name}")
+        for e in self.events:
+            for h in e.hosts:
+                known("host", h, hosts, f"event {e.name}")
+                if e.user:
+                    known("account", f"{e.user}@{h}", accounts, f"event {e.name}")
+            if e.moves_to:
+                known("zone", e.moves_to, zones, f"event {e.name}")
+            for a in e.writable_by:
+                known("account", a, accounts | principals, f"event {e.name}")
         for name in self.goals.reach:
             known("asset", name, assets, "goals.reach")
         for name in self.goals.protect:

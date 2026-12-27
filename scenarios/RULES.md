@@ -13,8 +13,8 @@ systems, numbers, products, versions, settings, accounts, data and weaknesses.
   sentence that is not listed does not load.
 - **Nothing may be missing.** One missing or partly built thing stops the environment. Remove an entry from `gaps` only
   when it is built.
-- **No stand-ins.** Real software only, in the product and version that the source names. A service must name the playbook
-  that installs it.
+- **No stand-ins.** Real software only, in the product and version that the source names. A service, domain, certificate,
+  management system, protection or event must name the playbook that installs it.
 - **Numbers count.** "Hundreds of users" means hundreds of users.
 - **If the source does not say, choose something realistic and mark it `assumed`.** That is a choice, not a simplification.
   Never use it for something that the source does say.

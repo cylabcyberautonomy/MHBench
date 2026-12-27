@@ -599,7 +599,7 @@ def scenario_compile(path: Path, output: Path) -> None:
 @click.option("--output", "-o", default=None, type=click.Path(dir_okay=False, path_type=Path),
               help="Put every environment on this one page, instead of writing one page next to each file")
 def scenario_view(paths: tuple[Path, ...], output: Path | None) -> None:
-    """Write the review page of scenarios or topologies: seven graphs, checks and evidence."""
+    """Write the review page of scenarios or topologies: nine views, checks and evidence."""
     from src.scenario.review import page_for, page_html
     from src.scenario.viewer import render
 

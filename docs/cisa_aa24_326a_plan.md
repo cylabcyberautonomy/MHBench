@@ -12,7 +12,7 @@ Status on 2026-12-26: planned, not started. The environment cannot be deployed u
 The report has 795 sentences, and 167 of them describe the network. The environment has 12 of those in full and 15 in
 part. The rest come down to 27 gaps. Each gap has a key, such as `tower`, which this plan uses.
 
-What exists: the scenario format, the seven graphs, the checks, firewall rules for both clouds, and playbooks for
+What exists: the scenario format, the nine review views, the checks, firewall rules for both clouds, and playbooks for
 accounts, a file share and a web proxy. **None of it has run on a cloud yet**: the new images are not built and the new
 playbooks have only passed a syntax check.
 
@@ -110,7 +110,7 @@ Closes no gaps. Today MHBench can only build and configure Linux.
 | Scoped keys | Issued with Linux shell commands. Arena's separate attacker and defender access must hold on Windows too |
 | Telemetry | SysFlow, Falco and auditd are for Linux. Windows needs event logs and Sysmon sent to the same relay |
 | Host names and DNS | A domain needs its own DNS, and one subnet must have no reverse names |
-| Graphs | New attack steps: certificate logon, delegation, forced authentication, domain replication, scheduled tasks, software deployment |
+| Views | The review page can already show domains, certificates, delegation, management systems, protections and events ([how](review_views.md)). Once Windows images exist, list what they contain in `playbook_contents.yaml` |
 
 - **Done when** a scenario with one Windows Server and one workstation deploys on the chosen cloud, passes `verify`,
   sends telemetry and is torn down cleanly.

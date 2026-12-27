@@ -91,6 +91,20 @@ flows:
   - {asset: plant_readings, source: hmi01/operator_panel, target: hist01/historian_db, transform: copied every minute, pushed: true, basis: inferred}
   - {asset: plant_readings, source: hist01/historian_db, target: admin01/reports, transform: daily totals}
 
+# None of these is built yet, so each still belongs to a gap in the coverage file.
+controls:
+  - {name: Ansible Tower, host: ansible01, manages: [web01, app01, app02, db01, hist01, nfs01], basis: stated, note: "Which hosts it manages is our choice. The report has six business systems and hundreds of servers.", passage: "provided easy access to multiple SBSs"}
+
+protections:
+  - {name: Web application firewall, hosts: [web01], mode: monitor, covers: [Exploit service], basis: stated, note: "The product is not named.", passage: "they configured the WAF to be only in monitoring mode"}
+  - {name: Endpoint protection, hosts: [web01, app01, app02, db01, ansible01], mode: monitor, covers: [Escalate to root, Abuse sudo rights], limits: "Skips files above its upload size limit, and detected only a few payloads", basis: inferred, note: "Which hosts have it is our choice. The report says that alerts in general were not reviewed.", reviewed: false, passage: "EDR detected only a few of the red team's payloads in the organization's Windows and Linux environments"}
+  - {name: Root key baseline, hosts: [web01, app01, app02, db01, hist01, nfs01], mode: monitor, covers: [Log in with SSH key], reviewed: true, limits: "Notices only unusual times and durations", basis: stated, passage: "The root SSH private key was used to log into multiple hosts at times and for durations outside of preestablished baselines"}
+  - {name: Proxy upload limit, hosts: [proxy01], mode: block, limits: "About 1 GB is blocked, blocks of 100 MB pass", basis: inferred, note: "The report says that a proxy likely did this.", passage: "A proxy likely blocked 1GB of data exfiltration"}
+
+events:
+  - {name: Home folder is mounted, hosts: [web01, ansible01, admin01], change: The home folder of the user appears from the file share, trigger: a user logs in, basis: stated, note: "Our playbook mounts the share at boot instead, so this is not built.", passage: "was auto-mounted when those users logged into Linux hosts in the environment"}
+  - {name: Plant readings are copied, hosts: [hmi01], change: The operator panel sends new readings to the historian, at: -1440, every: 1, basis: assumed, note: The report does not say how often.}
+
 goals:
   reach: [customer_records, plant_readings]
   protect: [hmi01]

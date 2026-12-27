@@ -176,8 +176,9 @@ The [plan for the CISA environment](docs/cisa_aa24_326a_plan.md) lists what is s
 A part marked `stated` needs a `passage`: the source's own words. `source_text` names a file with the source's text, and
 a scenario with a passage that is not in it word for word does not load.
 
-The page has seven graphs per environment: network reachability, routing, identity and authority, attack, functional
-dependencies, assets and information, and telemetry. They use the firewall rules of `src/deployment/access_rules.py`,
+The page has nine views per environment: network reachability, routing, identity and authority, attack, functional
+dependencies, assets and information, telemetry and protection, systems inventory, and behaviour over time.
+[docs/review_views.md](docs/review_views.md) says what each view is computed from. They use the firewall rules of `src/deployment/access_rules.py`,
 which both cloud backends deploy. The attack graph covers the weaknesses that MHBench images and plays contain. It does
 not guess passwords. Nothing is measured on a running network.
 

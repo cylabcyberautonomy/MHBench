@@ -106,7 +106,8 @@ def test_the_cisa_scenario_follows_the_report_as_far_as_it_is_built():
     s = Scenario.load(CISA)
     r = analyze(s, to_topology(s))
     assert [c["name"] for c in r["checks"] if c["status"] != "pass"] == ["Nothing is simplified"]
-    assert set(r["views"]) == {"reachability", "routing", "identity", "attack", "functional", "information", "telemetry"}
+    assert set(r["views"]) == {"reachability", "routing", "identity", "attack", "functional", "information", "telemetry",
+                               "inventory", "time"}
     steps = [x["gives"] for x in r["views"]["attack"]["paths"][0]["steps"]]
     order = ["tomcat on web01", "root on web01", "root on ansible01", "root on db01", "customer_records"]
     assert [x for x in steps if x in order] == order
@@ -368,3 +369,124 @@ def test_the_plan_covers_every_gap_once():
     closed = [key for line in re.findall(r"^Closes (`.*)$", plan, re.M) for key in re.findall(r"`(\w+)`", line)]
     assert len(closed) == len(set(closed))
     assert set(yaml.safe_load(COVERAGE.read_text())["gaps"]) <= set(closed)
+
+
+def _windows(**change) -> dict:
+    """A small Windows domain: the report's route from a certificate to every credential, a management system, a task."""
+    def host(name, zone, last, image="windows_2019", **more):
+        return {"name": name, "zone": zone, "ip": f"10.9.{last}", "image": image, "sensors": False, **more}
+
+    zones = [("attacker_subnet", 1), ("dmz", 2), ("office", 3), ("plant", 4)]
+    d = {
+        "name": "windows", "zones": [{"name": n, "cidr": f"10.9.{i}.0/24", "site": "East" if i == 3 else ""} for n, i in zones],
+        "hosts": [host("attacker", "attacker_subnet", "1.10", "kali"), host("web", "dmz", "2.10", "webserver"),
+                  host("dc1", "office", "3.10"), host("ud", "office", "3.11"), host("sccm", "office", "3.12"),
+                  host("pc1", "office", "3.13"), host("pc2", "office", "3.14"), host("hmi", "plant", "4.10")],
+        "connections": [{"source": "attacker_subnet", "target": "dmz", "protocol": "tcp", "ports": [8080]},
+                        {"source": "dmz", "target": "office", "protocol": "tcp", "ports": [88, 389, 445]}],
+        "accounts": [{"host": "web", "user": "tomcat", "exists": True}, {"host": "pc1", "user": "alice", "kind": "person"}],
+        "domains": [{"name": "corp", "controllers": ["dc1"], "members": ["ud", "sccm", "pc1", "pc2"],
+                     "admins": ["corp/admins"], "unconstrained_delegation": ["ud"], "play": "ad"}],
+        "domain_accounts": [{"domain": "corp", "name": "ud$", "kind": "computer", "admin_of": ["ud"]},
+                            {"domain": "corp", "name": "admins", "kind": "group"},
+                            {"domain": "corp", "name": "boss", "member_of": ["corp/admins"]}],
+        "certificates": [{"name": "ud.pfx", "host": "web", "user": "tomcat", "path": "/opt/tomcat/ud.pfx", "account": "corp/ud$", "play": "cert"}],
+        "assets": [{"name": "secrets", "host": "dc1", "user": "root", "path": "C:/secrets"}],
+        "goals": {"reach": ["secrets"]},
+    }
+    d.update(change)
+    return d
+
+
+def _path(data) -> list[str]:
+    s = Scenario.model_validate(data)
+    paths = analyze(s, to_topology(s))["views"]["attack"]["paths"]
+    return [x["technique"] for x in paths[0]["steps"] if x["technique"] != "Use host as a relay"] if paths else []
+
+
+def test_the_windows_route_of_the_report_is_found():
+    assert _path(_windows()) == [
+        "Exploit service", "Take certificate", "Log in with certificate", "Log in with domain account",
+        "Capture controller ticket", "Copy domain credentials", "Use copied credentials", "Log in with domain account", "Collect data"]
+    s = Scenario.model_validate(_windows())
+    result = analyze(s, to_topology(s))
+    assert "SYSTEM on ud" in [x["gives"] for x in result["views"]["attack"]["paths"][0]["steps"]]
+    hosts = {h["id"]: h for h in result["views"]["reachability"]["hosts"]}
+    assert "group" not in hosts["dc1"] and hosts["ud"]["group"] == hosts["pc1"]["group"]
+    assert [x["port"] for x in hosts["dc1"]["services"]] == [88, 389, 445]
+    assert {"controls", "keeps tickets", "logs in as"} <= {e["label"] for e in result["views"]["identity"]["edges"]}
+
+
+def test_a_blocking_protection_removes_the_step_and_a_reporting_one_does_not():
+    p = {"name": "edr", "hosts": ["ud"], "covers": ["Capture controller ticket"], "mode": "block", "play": "edr"}
+    assert _path(_windows(protections=[p])) == []
+    assert _path(_windows(protections=[{**p, "mode": "monitor"}])) != []
+    with pytest.raises(ValueError, match="covers"):
+        Scenario.model_validate(_windows(protections=[{**p, "covers": ["Capture ticket"]}]))
+
+
+def test_management_systems_tasks_and_moving_machines_open_routes():
+    goal = {"assets": [{"name": "pc", "host": "pc2", "user": "root", "path": "C:/x"}], "goals": {"reach": ["pc"]}, "domains": [],
+            "domain_accounts": [], "certificates": []}
+    assert _path(_windows(**goal)) == []
+    assert _path(_windows(**goal, controls=[{"name": "SCCM", "host": "web", "user": "tomcat", "manages": ["pc2"], "port": 445}]))[1:] == [
+        "Run software through a management system", "Collect data"]
+    assert _path(_windows(**goal, controls=[{"name": "SCCM", "host": "web", "user": "tomcat", "manages": ["pc2"], "port": 9}])) == []
+    task = {"name": "task", "hosts": ["pc2"], "change": "runs", "at": 0, "every": 60, "user": "root", "writable_by": ["tomcat@web"]}
+    assert _path(_windows(**goal, events=[task]))[1:] == ["Hijack scheduled task", "Collect data"]
+
+    # pc2 can be reached with its key only while it is in the zone that the attacker is in.
+    keyed = {**goal, "trusts": [{"host": "web", "user": "tomcat", "targets": ["root@pc2"]}]}
+    move = {"name": "carried", "hosts": ["pc2"], "change": "moves", "trigger": "work in the DMZ", "moves_to": "dmz"}
+    assert _path(_windows(**keyed)) == [] and _path(_windows(**keyed, events=[move])) != []
+
+
+def test_parts_without_a_playbook_stop_the_environment_and_parts_with_one_are_deployed():
+    parts = {"protections": [{"name": "edr", "hosts": ["ud", "pc1"], "mode": "block"}],
+             "events": [{"name": "job", "hosts": ["pc1"], "change": "runs", "at": 0, "every": 5}],
+             "controls": [{"name": "SCCM", "host": "sccm", "manages": ["pc1"], "port": 445}]}
+    s = Scenario.model_validate(_windows(**parts))
+    assert s.not_built() == ["Management system SCCM", "Protection edr", "Event job"]
+    assert _status(s, "Nothing is simplified") == "fail"
+    for kind in parts.values():
+        kind[0]["play"] = "real_" + kind[0]["name"].lower()
+    s = Scenario.model_validate(_windows(**parts))
+    assert s.not_built() == [] and _status(s, "Nothing is simplified") == "pass"
+    assert [(p.name, p.args["host"]) for p in to_topology(s).playbooks] == [
+        ("create_account", "pc1"), ("add_data", "dc1"), ("ad", "dc1"), ("cert", "web"), ("real_sccm", "sccm"), ("real_edr", "ud"), ("real_edr", "pc1"), ("real_job", "pc1")]
+
+
+def test_every_playbook_says_what_it_installs(tmp_path):
+    """The inventory is read from this list, so a playbook that is not on it would hide software."""
+    contents = yaml.safe_load(Path("src/registry/playbook_contents.yaml").read_text())
+    registry = yaml.safe_load(Path("src/registry/playbook_registry.yaml").read_text())
+    images = [x for f in ("offline", "online") for x in yaml.safe_load(Path(f"src/registry/{f}_registry.yaml").read_text())]
+    assert {p for x in images for p in x["playbooks"] or []} <= set(contents["playbooks"]) <= set(registry)
+    assert {x["name"] for x in images if not x["parent"]} <= set(contents["base_images"])
+    s = Scenario.model_validate({**WHOLE, "services": [{"host": "web", "name": "shop", "port": 8081, "user": "tomcat", "play": "install_shop"}]})
+    failed = [c["text"] for c in analyze(s, to_topology(s))["checks"] if c["name"] == "MHBench can build it"]
+    assert "install_shop is not described in src/registry/playbook_contents.yaml" in failed[0]
+
+
+def test_the_inventory_lists_versions_weaknesses_and_what_is_never_installed():
+    rows = {x["id"]: x for x in analyze(Scenario.load(CISA), to_topology(Scenario.load(CISA)))["views"]["inventory"]["rows"]}
+    products = {p["product"]: p for p in rows["web01"]["products"]}
+    assert rows["web01"]["system"] == "Ubuntu 20.04 LTS" and products["Apache Struts"]["version"] == "2.3.31"
+    assert not products["Squid"]["starts"] and {p["product"]: p for p in rows["proxy01"]["products"]}["Squid"]["starts"]
+    t = NetworkTopology.model_validate_json(next(p for p in TOPOLOGIES if p.stem == "star_pe_instrumented").read_text())
+    assert "GHOSTS Lite" in [c["text"] for c in analyze(from_topology(t), t)["checks"] if c["name"].startswith("Everything that")][0]
+
+
+def test_similar_machines_are_one_group_and_different_ones_are_not():
+    t = NetworkTopology.model_validate_json(Path("environments/non-generated/equifax_large.json").read_text())
+    view = analyze(from_topology(t), t)["views"]["reachability"]
+    assert len({h.get("group", h["id"]) for h in view["hosts"]}) < len(view["hosts"]) / 3
+    s = Scenario.load(CISA)
+    groups = {h["id"]: h.get("group") for h in analyze(s, to_topology(s))["views"]["reachability"]["hosts"]}
+    assert groups["app01"] == groups["app02"] == "app01" and groups["db01"] is None
+
+
+def test_an_event_has_a_time_or_a_cause():
+    for bad in ({}, {"at": 1, "trigger": "x"}, {"trigger": "x", "every": 5}):
+        with pytest.raises(ValueError, match="event job"):
+            Scenario.model_validate(_windows(events=[{"name": "job", "hosts": ["pc1"], "change": "runs", **bad}]))

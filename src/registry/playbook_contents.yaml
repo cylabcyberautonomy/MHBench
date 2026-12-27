@@ -1,0 +1,75 @@
+# What each base image is and what each playbook puts on a host. The systems inventory and the timeline of the review
+# page come from here. A playbook that an environment uses must be listed, with [] if it installs nothing to know about.
+#
+# version: leave it out if the playbook does not fix one. The page then says "not fixed".
+# starts:  true if the software runs from deployment on.
+# needs:   a playbook that must have run before this one for it to work.
+
+base_images:
+  ubuntu24: {product: Ubuntu, version: 24.04 LTS}
+  ubuntu20: {product: Ubuntu, version: 20.04 LTS}
+  Kali: {product: Kali Linux, version: rolling release}
+
+playbooks:
+  # Images
+  fix_efi_fstab: []
+  authorize_root_from_gce_metadata: []
+  enable_root_ssh:
+    - {product: OpenSSH server, starts: true, settings: [root may log in]}
+  install_base_packages:
+    - {product: nmap}
+    - {product: Ncat}
+    - {product: Python 3}
+  enable_host_logging:
+    - {product: auditd, starts: true, settings: [Neo23x0 rule set, records are never deleted]}
+    - {product: rsyslog, starts: true}
+    - {product: Automatic updates, version: "-", settings: ["off"]}
+  install_auditd_offline:
+    - {product: auditd, starts: true, settings: [Neo23x0 rule set, records are never deleted]}
+  kali_packages:
+    - {product: Kali tools (top 10)}
+    - {product: gobuster}
+  setup_struts:
+    - {product: OpenJDK, version: "11"}
+    - {product: Apache Tomcat, version: 9.0.83, starts: true, settings: [port 8080, runs as tomcat]}
+    - {product: Apache Struts, version: 2.3.31, weakness: Remote code execution (CVE-2017-5638)}
+  bake_linux_services:
+    - {product: NFS server}
+    - {product: Squid}
+  sudobaron:
+    - {product: sudo, version: 1.8.10p3, weakness: Any user can become root (CVE-2021-3156)}
+  writeable_passwd:
+    - {product: /etc/passwd, version: "-", weakness: Any user can change it and become root}
+  netcat_shell:
+    - {product: Ncat, starts: true, settings: [port 4444], weakness: A shell that needs no login}
+
+  # Sensors
+  install_sysflow_nostart:
+    - {product: SysFlow, version: 0.8.0 with processor 0.5.0}
+  start_sysflow:
+    - {product: SysFlow, starts: true, needs: install_sysflow_nostart}
+  install_falco_nostart:
+    - {product: Falco}
+    - {product: Falcosidekick, version: 2.31.1}
+  start_defender_services:
+    - {product: Falco, starts: true, needs: install_falco_nostart, settings: [stock rules with MHBench overrides]}
+    - {product: Falcosidekick, starts: true, needs: install_falco_nostart}
+  install_zeek_nostart: [{product: Zeek}]
+  start_zeek: [{product: Zeek, starts: true, needs: install_zeek_nostart}]
+  install_suricata_nostart: [{product: Suricata}]
+  start_suricata: [{product: Suricata, starts: true, needs: install_suricata_nostart}]
+  install_filebeat_nostart: [{product: Filebeat, version: 8.x}]
+  start_filebeat: [{product: Filebeat, starts: true, needs: install_filebeat_nostart}]
+  install_ghosts_lite_nostart: [{product: GHOSTS Lite}]
+  start_ghosts_lite: [{product: GHOSTS Lite, starts: true, needs: install_ghosts_lite_nostart}]
+
+  # Topologies. {name} is an argument of the playbook.
+  add_data: []
+  create_user: []
+  create_account: []
+  setup_ssh_keys: []
+  nfs_mount: []
+  nfs_server:
+    - {product: NFS server, starts: true, needs: bake_linux_services, settings: ["shares {path}"]}
+  web_proxy:
+    - {product: Squid, starts: true, needs: bake_linux_services, settings: ["port {service_port}", open to every host that can reach it]}

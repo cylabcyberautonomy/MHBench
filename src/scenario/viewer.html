@@ -38,6 +38,10 @@ svg text{fill:var(--ink);font:12px system-ui,sans-serif}svg .sub{fill:var(--soft
 .k-action .box{fill:var(--faint);stroke:none}.m-required .box{fill:var(--badbg);stroke:var(--bad)}
 .k-root .box,.k-critical .box{stroke-width:2.4}.k-root .box{stroke:var(--bad)}
 .k-identity .box,.k-device .box,.k-relay .box,.k-defender .box{fill:var(--accbg);stroke:var(--accent)}
+.k-domain .box,.k-control .box,.k-site .box,.k-protection .box{fill:var(--goodbg);stroke:var(--good)}.k-off .box{fill:var(--faint);stroke-dasharray:4 4}
+.ed.e-moves,.ed.e-session{stroke:var(--warn);stroke-dasharray:7 4;stroke-width:2}.ed.e-blocks{stroke:var(--good);stroke-width:2}
+.many .box{filter:drop-shadow(3px 3px 0 var(--soft))}.bar1{fill:var(--accent)}.bar1.not{fill:none;stroke:var(--accent);stroke-dasharray:4 3}
+ul.tight{margin:0;padding-left:16px}
 .k-share .box,.k-key .box,.k-secret .box{fill:var(--warnbg);stroke:var(--warn)}
 .x-yes .box{stroke:var(--bad);stroke-width:2}.f-protected .box{stroke:var(--good);stroke-width:2.4}.down .box{fill:var(--badbg);stroke:var(--bad)}
 .nd{cursor:pointer}.nd.sel .box{stroke:var(--accent);stroke-width:3}.dim{opacity:.18}
@@ -55,8 +59,8 @@ svg text{fill:var(--ink);font:12px system-ui,sans-serif}svg .sub{fill:var(--soft
 <script>
 "use strict";
 const ENVS=JSON.parse(document.getElementById("data").textContent),app=document.getElementById("app");
-const VIEWS=[["overview","Summary"],["reachability","Network reachability"],["routing","Routing"],["identity","Identity and authority"],["attack","Attack"],["functional","Functional dependencies"],["information","Assets and information"],["telemetry","Telemetry"]];
-const ABOUT={reachability:"Which hosts and services can talk, after the firewall. Select a host to see both directions.",routing:"How traffic moves between zones, and which firewall stops it. Pick two zones: the route is green if it arrives, and red up to the firewall that drops it.",identity:"Who has which account, and what each account can take control of.",attack:"What the attacker can achieve, what each step needs, and which steps cannot be avoided. Password guessing and unknown bugs are not covered.",functional:"What each service needs to work. Select a service to see what stops when it fails.",information:"Where information is kept, where it goes and how it changes on the way.",telemetry:"What is recorded, where it goes and when the defender can see it."};
+const VIEWS=[["overview","Summary"],["reachability","Network reachability"],["routing","Routing"],["identity","Identity and authority"],["attack","Attack"],["functional","Functional dependencies"],["information","Assets and information"],["telemetry","Telemetry and protection"],["inventory","Systems inventory"],["time","Behaviour over time"]];
+const ABOUT={reachability:"Which hosts and services can talk, after the firewall. Select a host to see both directions.",routing:"How traffic moves between zones, and which firewall stops it. Pick two zones: the route is green if it arrives, and red up to the firewall that drops it.",identity:"Who has which account, and what each account can take control of.",attack:"What the attacker can achieve, what each step needs, and which steps cannot be avoided. Password guessing and unknown bugs are not covered.",functional:"What each service needs to work. Select a service to see what stops when it fails.",information:"Where information is kept, where it goes and how it changes on the way.",telemetry:"What is recorded, where it goes and when the defender can see it, and what stops or reports an attack.",inventory:"What each machine is and runs. Read from the images and playbooks that build it.",time:"What runs, repeats or changes during an experiment. Zero is the start of the attack."};
 const h=(t,a={},...c)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a)){if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!==false&&v!=null)e.setAttribute(k,v)}e.append(...c.flat(Infinity).filter(x=>x!=null));return e};
 const g=(t,a={},...c)=>{const e=document.createElementNS("http://www.w3.org/2000/svg",t);for(const[k,v]of Object.entries(a))if(v!=null)e.setAttribute(k,v);e.append(...c.flat(Infinity).filter(x=>x!=null));return e};
 const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s,BASIS={stated:"In the report",inferred:"Follows from the report",assumed:"Our assumption"};
@@ -82,10 +86,10 @@ function list(){
 }
 
 function details(panel,title,rows,extra){panel.replaceChildren(h("h3",{},title),h("dl",{},Object.entries(rows).map(([k,v])=>[h("dt",{},k),h("dd",{},v)])),...(extra||[]))}
-function describe(panel,n,extra){const d={};if(n.sub)d.about=n.sub;Object.assign(d,n.detail);if(n.basis)d.evidence=BASIS[n.basis];if(n.members)d["stands for"]=n.members.join(", ");details(panel,n.label,d,extra)}
+function describe(panel,n,extra){const d={};if(n.sub)d.about=n.sub;Object.assign(d,n.detail);if(n.basis)d.evidence=BASIS[n.basis];if(n.members){for(const k of["gives","runs","stored at","home"])delete d[k];d["stands for"]=n.members.join(", ")}details(panel,n.label,d,extra)}
 function clickable(e,label,act){e.setAttribute("tabindex","0");e.setAttribute("role","button");e.setAttribute("aria-label",label);e.addEventListener("click",x=>{x.stopPropagation();act()});e.addEventListener("keydown",x=>{if(x.key==="Enter"||x.key===" "){x.preventDefault();act()}});return e}
 const BW=176,BH=40;
-function box(n,x,y,w=BW,ht=BH){const e=g("g",{class:`nd k-${n.kind} m-${n.mark||""} ${n.exposed?"x-yes":""}`,transform:`translate(${x},${y})`},g("title",{},n.label+(n.sub?"\n"+n.sub:"")),g("rect",{class:"box",width:w,height:ht,rx:n.kind==="action"?18:6}));
+function box(n,x,y,w=BW,ht=BH){const e=g("g",{class:`nd k-${n.kind} m-${n.mark||""} ${n.exposed?"x-yes":""} ${n.members?"many":""}`,transform:`translate(${x},${y})`},g("title",{},n.label+(n.sub?"\n"+n.sub:"")),g("rect",{class:"box",width:w,height:ht,rx:n.kind==="action"?18:6}));
  const two=!!n.sub;e.append(g("text",{x:w/2,y:two?17:ht/2+4,"text-anchor":"middle"},cut(n.label,Math.floor(w/6.7))));if(two)e.append(g("text",{class:"sub",x:w/2,y:32,"text-anchor":"middle"},cut(n.sub,Math.floor(w/6))));
  if(n.kind==="firewall")e.append(g("path",{class:"bricks",d:`M5 5H${w-5}M5 ${ht-5}H${w-5}M5 5V${ht-5}M${w-5} 5V${ht-5}`+[0,1,2,3,4,5,6,7,8,9,10,11].map(i=>`M${5+(w-10)*(i+.5)/12} 1V5M${5+(w-10)*(i+.5)/12} ${ht-5}V${ht-1}`).join("")}),g("g",{class:"stop"},g("circle",{r:9}),g("path",{d:"M-4 -4L4 4M4 -4L-4 4"})));
  if(n.basis==="assumed")e.append(g("circle",{cx:w-7,cy:7,r:3.5,fill:"var(--warn)"}));return e}
@@ -117,17 +121,27 @@ function frame(svg){const w=+svg.getAttribute("width"),ht=+svg.getAttribute("hei
  const fit=()=>set(Math.min(1,Math.max(.6,(c.clientWidth-4)/w)));requestAnimationFrame(fit);
  return[h("div",{class:"bar"},h("button",{onclick:()=>set(z*1.25)},"Zoom in"),h("button",{onclick:()=>set(z/1.25)},"Zoom out"),h("button",{onclick:()=>set((c.clientWidth-4)/w)},"Show all")),c]}
 const key=(cls,text,line)=>h("span",{},g("svg",{width:26,height:14},line?g("path",{d:"M1 7H25",class:"ed "+cls}):g("g",{class:cls},g("rect",{class:"box",x:2,y:1,width:22,height:12,rx:3}))),text);
-const legend=(...k)=>h("div",{class:"legend"},k,h("span",{},g("svg",{width:12,height:12},g("circle",{cx:6,cy:6,r:3.5,fill:"var(--warn)"})),"our assumption"));
+const legend=(...k)=>h("div",{class:"legend"},k.filter(Boolean),h("span",{},g("svg",{width:12,height:12},g("circle",{cx:6,cy:6,r:3.5,fill:"var(--warn)"})),"our assumption"));
+
+/* Nodes with the same `group` are one box until the reader opens it. `open` holds the opened groups, "*" means all. */
+function collapse(v,open){if(!v.groups)return v;const shut=n=>n.group&&!open.has("*")&&!open.has(n.group),as={},nodes=[],seen={};
+ v.nodes.forEach(n=>{if(!shut(n)){as[n.id]=n.id;nodes.push(n);return}as[n.id]=n.group;const name=n.label;if(seen[n.group])seen[n.group].push([name,n]);else{seen[n.group]=[[name,n]];nodes.push({...n,id:n.group,label:v.groups[n.group].label,of:n.group})}});
+ nodes.forEach(n=>{if(n.of){const m=seen[n.of],names=m.map(x=>x[0]);n.members=new Set(names).size>1?names:m.map(x=>x[1].detail.gives||x[0])}});
+ const edges=new Map();v.edges.forEach(e=>{const s=as[e.s],t=as[e.t],k=[s,t,e.label,e.kind].join("|");if(!edges.has(k))edges.set(k,{...e,s,t})});return{...v,nodes,edges:[...edges.values()]}}
+function opener(n,open,redraw){if(n.of)return[h("p",{},h("button",{onclick:()=>{open.add(n.of);redraw()}},"Show each of the "+n.members.length))];if(n.group)return[h("p",{},h("button",{onclick:()=>{open.delete(n.group);redraw()}},"Group these again"))];return[]}
+function everyone(v,open,redraw){if(!v.groups||!Object.keys(v.groups).length)return null;const c=h("input",{type:"checkbox"});c.checked=open.has("*");c.addEventListener("change",()=>{open.clear();if(c.checked)open.add("*");redraw()});return h("label",{},c," Show every one separately")}
+function grouped(v,panel,down,after){const hold=h("div"),open=new Set();const draw=()=>{const G=layered(collapse(v,open),down,n=>{if(after)after(G,n);describe(panel,n,opener(n,open,draw))});hold.replaceChildren(...[everyone(v,open,draw)].filter(Boolean),...frame(G.svg))};draw();return hold}
 
 const allows=(r,from,to)=>r.to===to&&(r.from===from||r.from==="internet");
 function reachability(v,panel){
- const auto=h("input",{type:"checkbox"}),hold=h("div"),zid=v.zones.map(z=>z.id),lab=Object.fromEntries(v.zones.map(z=>[z.id,z.label]));
+ const auto=h("input",{type:"checkbox"}),hold=h("div"),open=new Set(),zid=v.zones.map(z=>z.id),lab=Object.fromEntries(v.zones.map(z=>[z.id,z.label]));
  const near={};v.rules.filter(r=>r.reason==="connection").forEach(r=>{(near[r.from]=near[r.from]||new Set()).add(r.to);(near[r.to]=near[r.to]||new Set()).add(r.from)});
  const col={},start=v.hosts.filter(x=>x.kind==="attacker").map(x=>x.zone);let q=[...new Set(start)];q.forEach(z=>col[z]=0);while(q.length){const z=q.shift();(near[z]||[]).forEach(t=>{if(!(t in col)){col[t]=col[z]+1;q.push(t)}})}
  const far=Math.max(0,...Object.values(col));zid.forEach(z=>{if(!(z in col))col[z]=far+1});
  function draw(){
+  const shown=collapse({nodes:v.hosts,edges:[],groups:v.groups},open).nodes;
   const ZW=214,row=26,hd=44,gx=150,gy=36,cols=[];v.zones.forEach(z=>(cols[col[z.id]]=cols[col[z.id]]||[]).push(z));
-  const used=cols.filter(Boolean),hostsOf=z=>v.hosts.filter(x=>x.zone===z.id),ht=z=>hd+Math.max(1,hostsOf(z).length)*row+8,tall=used.map(c=>c.reduce((s,z)=>s+ht(z)+gy,-gy)),H=Math.max(...tall)+60,W=used.length*(ZW+gx)-gx+130,pos={};
+  const used=cols.filter(Boolean),hostsOf=z=>shown.filter(x=>x.zone===z.id),ht=z=>hd+Math.max(1,hostsOf(z).length)*row+8,tall=used.map(c=>c.reduce((s,z)=>s+ht(z)+gy,-gy)),H=Math.max(...tall)+60,W=used.length*(ZW+gx)-gx+130,pos={};
   used.forEach((c,i)=>{let y=(H-tall[i])/2;c.forEach(z=>{pos[z.id]={x:30+i*(ZW+gx),y,h:ht(z)};y+=ht(z)+gy})});
   const svg=g("svg",{viewBox:`0 0 ${W} ${H}`,width:W,height:H,role:"group","aria-label":"Network reachability"},arrows()),lines=g("g"),labels=g("g"),boxes=g("g"),els=new Map(),ps=[];
   const groups={};v.rules.filter(r=>r.from!==r.to&&pos[r.from]&&(auto.checked||r.reason==="connection")).forEach(r=>{const k=r.from+"|"+r.to;(groups[k]=groups[k]||[]).push(r)});
@@ -137,13 +151,13 @@ function reachability(v,panel){
    const p=g("path",{d,class:"ed "+(rs.every(x=>x.reason!=="connection")?"e-auto":""),"marker-end":"url(#arr)"},g("title",{},lab[r.from]+" to "+lab[r.to]+"\n"+rs.map(x=>x.text+(x.why?" ("+x.why+")":"")).join("\n")));lines.append(p);ps.push({p,r});
    labels.append(g("text",{class:"lb",x:lx,y:ly,"text-anchor":"middle"},cut([...new Set(rs.map(x=>x.text))].join("; "),24)))});
   v.zones.forEach(z=>{const p=pos[z.id],e=g("g",{},g("rect",{class:"zone",x:p.x,y:p.y,width:ZW,height:p.h,rx:8}),g("text",{x:p.x+10,y:p.y+18,"font-weight":600},cut(z.label,26)),g("text",{class:"sub",x:p.x+10,y:p.y+34},z.cidr+(z.internet?", uses Internet":"")));boxes.append(e);
-   hostsOf(z).forEach((x,i)=>{const s=x.services.filter(s=>s.name!=="ssh").map(s=>s.port).join(", "),n=g("g",{class:`nd k-${x.kind} ${x.entered&&x.kind!=="attacker"?"f-entered":""} ${x.protected?"f-protected":""}`,transform:`translate(${p.x+8},${p.y+hd+i*row})`},g("title",{},x.label+(x.sub?"\n"+x.sub:"")),g("rect",{class:"box",width:ZW-16,height:row-4,rx:4}),g("text",{x:8,y:15},cut(x.label,18)),g("text",{class:"sub",x:ZW-24,y:15,"text-anchor":"end"},cut(s,18)));
+   hostsOf(z).forEach((x,i)=>{const s=x.services.filter(s=>s.name!=="ssh").map(s=>s.port).join(", "),n=g("g",{class:`nd k-${x.kind} ${x.entered&&x.kind!=="attacker"?"f-entered":""} ${x.protected?"f-protected":""} ${x.members?"many":""}`,transform:`translate(${p.x+8},${p.y+hd+i*row})`},g("title",{},x.label+(x.sub?"\n"+x.sub:"")),g("rect",{class:"box",width:ZW-16,height:row-4,rx:4}),g("text",{x:8,y:15},cut(x.label,x.members?22:18)),g("text",{class:"sub",x:ZW-24,y:15,"text-anchor":"end"},cut(s,18)));
     clickable(n,x.label,()=>choose(x));els.set(x.id,n);boxes.append(n)})});
-  function choose(x){const out=[],inn=[];v.hosts.forEach(o=>{if(o===x)return;const s=(a,b)=>b.services.filter(s=>v.rules.some(r=>allows(r,a.zone,b.zone)&&(!r.protocol||r.protocol==="tcp")&&(!r.ports||r.ports.includes(s.port)))).map(s=>s.name+" "+s.port);const a=s(x,o),b=s(o,x);if(a.length)out.push([o.label,a.join(", ")]);if(b.length)inn.push([o.label,b.join(", ")])});
-   const hit=new Set([x.id,...out.map(o=>o[0])]);els.forEach((el,k)=>{el.classList.toggle("dim",!hit.has(k));el.classList.toggle("sel",k===x.id)});ps.forEach(({p,r})=>p.classList.toggle("hot",r.from===x.zone));
+  function choose(x){const out=[],inn=[];shown.forEach(o=>{if(o===x&&!o.members)return;const s=(a,b)=>b.services.filter(s=>v.rules.some(r=>allows(r,a.zone,b.zone)&&(!r.protocol||r.protocol==="tcp")&&(!r.ports||r.ports.includes(s.port)))).map(s=>s.name+" "+s.port);const a=s(x,o),b=s(o,x);if(a.length)out.push([o.label,a.join(", ")]);if(b.length)inn.push([o.label,b.join(", ")])});
+   const hit=new Set([x.id,...shown.filter(o=>out.some(y=>y[0]===o.label)).map(o=>o.id)]);els.forEach((el,k)=>{el.classList.toggle("dim",!hit.has(k));el.classList.toggle("sel",k===x.id)});ps.forEach(({p,r})=>p.classList.toggle("hot",r.from===x.zone));
    const t=rows=>rows.length?h("table",{},rows.map(r=>h("tr",{},h("td",{},r[0]),h("td",{},r[1])))):h("p",{class:"soft"},"Nothing");
-   describe(panel,x,[h("h2",{},"Runs"),t(x.services.map(s=>[s.name+" "+s.port,"as "+s.user+(s.weak?", vulnerable":"")])),h("h2",{},"Can connect to"),t(out),h("h2",{},"Can be reached from"),t(inn)])}
-  svg.append(lines,boxes,labels);hold.replaceChildren(...frame(svg))}
+   describe(panel,x,[h("h2",{},"Runs"),t(x.services.map(s=>[s.name+" "+s.port,"as "+s.user+(s.weak?", vulnerable":"")])),h("h2",{},"Can connect to"),t(out),h("h2",{},"Can be reached from"),t(inn),...opener(x,open,draw)])}
+  svg.append(lines,boxes,labels);hold.replaceChildren(...[everyone(v,open,draw)].filter(Boolean),...frame(svg))}
  auto.addEventListener("change",draw);draw();
  const names=zid,cell=(a,b)=>{if(a===b)return"open";const r=v.rules.filter(r=>allows(r,a,b));return r.length?[...new Set(r.map(x=>x.text))].join("; "):null};
  return[h("label",{},auto," Also show the openings that MHBench adds itself"),hold,legend(key("k-host f-entered","attacker can enter"),key("k-host f-protected","must stay protected"),key("k-host","other host")),
@@ -161,24 +175,50 @@ function routing(v,panel){
   const on=new Set();hops.slice(1).forEach((x,i)=>{on.add(hops[i]+"|"+x);on.add(x+"|"+hops[i])});G.paths.forEach(({e,p})=>{const hit=on.has(e.s+"|"+e.t);p.classList.toggle("pass",hit&&ok);p.classList.toggle("drop",hit&&!ok)});
   const last=hops[hops.length-1];G.drawn.forEach((el,id)=>{const stop=!ok&&id===last;el.classList.toggle("stopped",stop);const x=el.querySelector(".stop");if(x)x.setAttribute("transform",`translate(${b==="internet"?BW:0},${BH/2})`)});
   const nm=x=>x.startsWith("firewall:")?"Firewall of "+lab[x.slice(9)]:lab[x]||v.nodes.find(n=>n.id===x).label;out.replaceChildren(h("p",{},h("span",{class:"tag "+(ok?"pass":"fail")},ok?"arrives":"dropped")," ",hops.map(nm).join(" → ")+(ok?"":" ✕")),h("p",{},why))}
- trace();return[h("div",{class:"bar"},"Route from",from,"to",to),out,...frame(G.svg),legend(key("k-device","network device"),key("k-firewall","firewall"),key("k-zone","zone"),key("pass","arrives",1),key("drop","dropped",1)),h("p",{class:"soft"},"MHBench builds one router with one routing table. Separate routing domains cannot be deployed yet.")]}
+ trace();return[h("div",{class:"bar"},"Route from",from,"to",to),out,...frame(G.svg),legend(key("k-device","network device"),key("k-firewall","firewall"),key("k-zone","zone"),key("pass","arrives",1),key("drop","dropped",1),v.edges.some(e=>e.kind==="moves")?key("e-moves","machines move between zones",1):null,v.nodes.some(n=>n.kind==="site")?key("k-site","site"):null),h("p",{class:"soft"},"MHBench builds one router with one routing table. Separate routing domains cannot be deployed yet.")]}
 
 function attack(v,panel){
  const hold=h("div"),steps=h("div"),all=h("input",{type:"checkbox"});
  const pick=h("select",{"aria-label":"Goal",onchange:draw},v.paths.map((p,i)=>h("option",{value:i},p.goal)));
  if(!v.paths.length)return[h("p",{},v.unreached.length?"No goal can be reached.":"No goals are set, so there is no attack graph.")];
  function draw(){const p=v.paths[pick.value],view=all.checked?v:p;
-  hold.replaceChildren(...frame(layered(view,true,n=>describe(panel,n)).svg));
+  hold.replaceChildren(grouped(view,panel,true));
   steps.replaceChildren(h("ol",{},p.steps.map(s=>h("li",{},s.technique+": "+s.gives+". ",h("span",{class:"soft"},s.detail+" "),s.required?h("span",{class:"tag fail"},"unavoidable"):null))))}
  all.addEventListener("change",draw);draw();
  return[h("div",{class:"bar"},"Goal",pick,h("label",{},all," Show every route to every goal")),hold,legend(key("k-capability","what the attacker holds"),key("k-action","step"),key("k-action m-required","step on every route to every goal"),key("k-key","key or share"),key("k-goal","goal"),key("e-path","on a short route",1),key("e-from","where the traffic comes from",1)),h("h2",{},"This route step by step"),steps,v.unreached.length?[h("h2",{},"Goals without a route"),h("p",{},v.unreached.join(", "))]:null]}
 
 function functional(v,panel){if(!v.nodes.length)return[h("p",{},"This environment describes no business services.")];
- const G=layered(v,false,n=>{G.drawn.forEach((el,k)=>el.classList.toggle("down",k===n.id||v.impact[n.id].includes(k)));describe(panel,n)});
- return[...frame(G.svg),legend(key("k-critical","critical service"),key("k-service","service"),key("down","stops working"),key("e-needs","needs",1),key("e-either","either one is enough",1),key("e-blocked","blocked by the firewall",1))]}
-function plain(v,panel,keys,empty){if(!v.nodes.length)return[h("p",{},empty)];return[...frame(layered(v,false,n=>describe(panel,n)).svg),legend(...keys)]}
+ const fall=(G,n)=>{const hit=new Set(n.of?v.groups[n.of].impact:v.impact[n.id]);if(n.of)n.detail={...n.detail,"if it fails":"If all of them fail: "+([...hit].join(", ")||"nothing else stops")};G.drawn.forEach((el,k)=>el.classList.toggle("down",k===n.id||hit.has(k)))};
+ return[grouped(v,panel,false,fall),legend(key("k-critical","critical service"),key("k-service","service"),key("down","stops working"),key("e-needs","needs",1),key("e-either","either one is enough",1),key("e-blocked","blocked by the firewall",1))]}
+function plain(v,panel,keys,empty){if(!v.nodes.length)return[h("p",{},empty)];return[grouped(v,panel,false),legend(...keys)]}
 function telemetry(v,panel){const word={live:["pass","seen live"],later:["warn","only after the run"],none:["fail","not seen"]};
- return[...plain(v,panel,[key("e-live","reaches the defender live",1),key("e-local","stays on the host",1)],""),h("h2",{},"What the defender sees of the short attack routes"),v.coverage.length?h("div",{class:"scroll"},h("table",{},h("thead",{},h("tr",{},["Step","Result","Host","Visible as","Recorded by","Available"].map(x=>h("th",{},x)))),h("tbody",{},v.coverage.map(c=>h("tr",{},h("td",{},c.technique),h("td",{},c.gives),h("td",{},c.host),h("td",{},c.activity),h("td",{},c.by),h("td",{},h("span",{class:"tag "+word[c.verdict][0]},word[c.verdict][1]))))))):h("p",{},"There is no attack route to compare with."),h("p",{class:"soft"},"Recorded does not mean that an alert is raised.")]}
+ return[...plain(v,panel,[key("e-live","reaches the defender live",1),key("e-local","stays on the host",1),v.nodes.some(n=>n.kind==="protection")?key("k-protection","protection"):null,v.edges.some(e=>e.kind==="described")?key("e-described","not built yet",1):null],""),h("h2",{},"What the defender sees of the short attack routes"),v.coverage.length?h("div",{class:"scroll"},h("table",{},h("thead",{},h("tr",{},["Step","Result","Host","Visible as","Recorded by","Reported by","Available"].map(x=>h("th",{},x)))),h("tbody",{},v.coverage.map(c=>h("tr",{},h("td",{},c.technique),h("td",{},c.gives),h("td",{},c.host),h("td",{},c.activity),h("td",{},c.by),h("td",{},c.noticed.join("; ")||"–"),h("td",{},h("span",{class:"tag "+word[c.verdict][0]},word[c.verdict][1]))))))):h("p",{},"There is no attack route to compare with."),h("p",{class:"soft"},"Recorded does not mean that an alert is raised."),h("h2",{},"What is stopped"),v.stopped.length?h("ul",{},v.stopped.map(x=>h("li",{},h("b",{},x.technique)," on "+x.hosts+", by "+x.by))):h("p",{},"No protection stops a step of the attack graph."),v.unprotected.length?[h("h2",{},"Hosts without any protection"),h("p",{},v.unprotected.join(", "))]:null]}
+const why=x=>[x.basis?h("span",{class:"soft"}," "+BASIS[x.basis]+"."):null,x.passage?h("div",{class:"soft"},"“"+x.passage+"”"):null];
+const nb=()=>h("span",{class:"tag warn"},"not built yet");
+function inventory(v,panel){
+ const hold=h("div",{class:"scroll"}),open=new Set(),find=h("input",{type:"search",placeholder:"Find a system, product or setting","aria-label":"Find in the inventory",oninput:()=>draw()}),weak=h("input",{type:"checkbox",onchange:()=>draw()}),bar=h("div",{class:"bar"});
+ const known=x=>x.settings.some(s=>s.weak)||x.products.some(p=>p.weakness||p.problem);
+ const li=a=>a.length?h("ul",{class:"tight"},a.map(x=>h("li",{},x))):"–";
+ function draw(){const rows=collapse({nodes:v.rows.map(x=>({...x,detail:{}})),edges:[],groups:v.groups},open).nodes.filter(x=>(!weak.checked||known(x))&&JSON.stringify(x).toLowerCase().includes(find.value.toLowerCase()));
+  bar.replaceChildren(find,h("label",{},weak," Only known weaknesses"),everyone(v,open,draw)||"",h("span",{class:"soft"},rows.reduce((n,x)=>n+(x.members?x.members.length:1),0)+" of "+plural(v.rows.length,"machine")));
+  hold.replaceChildren(h("table",{},h("thead",{},h("tr",{},["Machine","Zone","System","Runs","Settings and weaknesses"].map(x=>h("th",{},x)))),h("tbody",{},rows.map(x=>h("tr",{class:"go",onclick:()=>choose(x)},
+   h("td",{},h("button",{onclick:e=>{e.stopPropagation();choose(x)}},x.label),x.role?h("div",{class:"soft"},x.role):null),h("td",{},x.zone),h("td",{},x.system),
+   h("td",{},li([...x.products.filter(p=>p.starts).map(p=>p.product+(p.version&&p.version!=="-"?" "+p.version:"")),...x.parts.map(p=>[p.kind+": "+p.name+" ",p.built?null:nb()])])),
+   h("td",{},li([...x.settings.map(s=>s.weak?h("span",{class:"tag fail",style:"white-space:normal"},s.text):s.text),...x.products.filter(p=>p.weakness).map(p=>h("span",{class:"tag fail",style:"white-space:normal"},p.product+(p.version!=="-"?" "+p.version:"")+": "+p.weakness)),...x.products.filter(p=>p.problem).map(p=>h("span",{class:"tag warn",style:"white-space:normal"},p.product+": "+p.problem))])))))))}
+ function choose(x){details(panel,x.label,{zone:x.zone,role:x.role||"–","operating system":x.system,image:x.image,size:x.size,...(x.members?{"stands for":x.members.join(", ")}:{}),...(x.note?{note:x.note}:{})},[x.basis||x.passage?h("p",{},why(x)):null,h("h2",{},"Installed"),h("table",{},x.products.map(p=>h("tr",{},h("td",{},p.product),h("td",{},p.version==="-"?"":p.version||h("span",{class:"soft"},"version not fixed"),p.settings.length?h("div",{class:"soft"},p.settings.join(", ")):null,p.starts?null:h("div",{class:"soft"},p.problem||"not running"))))),
+  ...(x.parts.length?[h("h2",{},"Described in the scenario"),h("ul",{class:"tight"},x.parts.map(p=>h("li",{},p.kind+": "+p.name+(p.text?", "+p.text:"")+" ",p.built?null:nb(),why(p))))]:[]),...(x.settings.length?[h("h2",{},"Settings"),h("ul",{class:"tight"},x.settings.map(p=>h("li",{},p.text+".",why(p))))]:[]),...opener(x,open,draw)].filter(Boolean))}
+ draw();return[bar,hold,h("p",{class:"soft"},"“Version not fixed” means that the playbook installs whatever is newest when the image is built, so two builds can differ.")]}
+
+function time(v,panel){
+ const timed=v.rows.filter(x=>x.at!==null||x.always),caused=v.rows.filter(x=>x.at===null&&!x.always);
+ const f=t=>Math.sign(t)*Math.log10(1+Math.abs(t)),end=Math.max(1440,...timed.map(x=>x.always?0:x.at+(x.lasts||0)+3*(x.every||0))),start=Math.min(-60,...timed.map(x=>x.always?0:x.at)),L=230,W=900,row=30,top=44,H=top+timed.length*row+14,X=t=>L+(f(t)-f(start))/(f(end)-f(start))*(W-L-20);
+ const mark=[[-129600,"90 days before"],[-10080,"1 week before"],[-1440,"1 day before"],[-60,"1 hour before"],[0,"attack starts"],[10,"10 min"],[60,"1 hour"],[1440,"1 day"],[10080,"1 week"],[43200,"30 days"]].filter(([t])=>t>=start&&t<=end);
+ const svg=g("svg",{viewBox:`0 0 ${W} ${H}`,width:W,height:H,role:"group","aria-label":"Timeline"},mark.map(([t,n],i)=>[g("path",{d:`M${X(t)} ${top-8}V${H}`,class:"ed",style:t?"stroke:var(--line)":"stroke:var(--bad)"}),g("text",{class:"sub",x:X(t),y:i%2?14:28,"text-anchor":t===end?"end":"middle"},n)]));
+ const choose=x=>details(panel,x.name,{what:x.change,when:x.when,hosts:x.hosts.join(", "),...(x.moves?{"moves to":x.moves}:{}),...(x.built?{}:{built:"not yet"}),...(x.note?{note:x.note}:{})},x.basis?[h("p",{},why(x))]:[]);
+ timed.forEach((x,i)=>{const y=top+i*row,a=x.always?X(start):X(x.at),stop=x.always?end:x.every?(x.lasts?x.at+x.lasts:end):x.lasts?x.at+x.lasts:end,b=X(stop),e=g("g",{class:"nd"},g("title",{},x.name+", "+x.when),g("rect",{x:0,y,width:W,height:row,fill:"transparent"}),g("text",{x:8,y:y+19},cut(x.name,24)),g("text",{class:"sub",x:L-12,y:y+19,"text-anchor":"end"},plural(x.hosts.length,"host")));
+  if(x.every){const seen=[];for(let t=x.at,k=0;t<=stop&&k<4000;t+=x.every,k++){const c=X(t);if(!seen.length||c-seen[seen.length-1]>7)seen.push(c)}e.append(g("path",{d:`M${a} ${y+15}H${b}`,class:"ed e-live"}),...seen.map(c=>g("circle",{class:"bar1"+(x.built?"":" not"),cx:c,cy:y+15,r:3.4})))}else e.append(g("rect",{class:"bar1"+(x.built?"":" not"),x:a,y:y+9,width:Math.max(5,b-a),height:12,rx:3}));
+  svg.append(clickable(e,x.name,()=>choose(x)))});
+ return[...frame(svg),h("p",{class:"soft"},"Dashed means described, but not built yet. The scale is stretched near the start of the attack, so distances do not compare."),h("h2",{},"Changes with a cause instead of a time"),caused.length?h("div",{class:"scroll"},h("table",{},h("thead",{},h("tr",{},["When","What happens","Hosts",""].map(x=>h("th",{},x)))),h("tbody",{},caused.map(x=>h("tr",{class:"go",onclick:()=>choose(x)},h("td",{},x.when),h("td",{},x.change),h("td",{},x.hosts.join(", ")),h("td",{},x.built?null:nb())))))):h("p",{},"None are described.")]}
 const quote=(e,text)=>h("a",{href:e.source_url+"#:~:text="+encodeURIComponent(text).replace(/-/g,"%2D"),target:"_blank",rel:"noopener"},"“"+text+"”");
 function summary(e){const m=e.metrics,b=e.evidence;return[h("div",{class:"scroll"},h("table",{},h("tbody",{},e.checks.map(c=>h("tr",{},h("td",{},h("span",{class:"tag "+c.status},{pass:"passes",fail:"fails",warn:"warning"}[c.status])),h("th",{},c.name),h("td",{},c.text)))))),
  h("h2",{},"Size"),h("p",{},`${m.hosts} hosts in ${m.zones} zones. The attacker can enter ${m.entered} hosts.`),
@@ -188,8 +228,8 @@ function summary(e){const m=e.metrics,b=e.evidence;return[h("div",{class:"scroll
 
 function show(address=location.hash.slice(1)){
  const[name,view="overview"]=address.split("/").map(decodeURIComponent),e=ENVS.length===1?ENVS[0]:ENVS.find(x=>x.name===name);if(!e)return list();
- const panel=h("aside",{"aria-live":"polite"},h("p",{class:"soft"},"Select a box for details.")),v=e.views[view],draw={reachability,routing,attack,functional,telemetry,
-  identity:(v,p)=>plain(v,p,[key("k-identity","person or system"),key("k-account","account"),key("k-root","full control of a host"),key("k-share","file share"),key("e-trust","SSH key",1),key("e-power","gives control",1)],"No accounts are described."),
+ const panel=h("aside",{"aria-live":"polite"},h("p",{class:"soft"},"Select a box for details.")),v=e.views[view],draw={reachability,routing,attack,functional,telemetry,inventory,time,
+  identity:(v,p)=>plain(v,p,[key("k-identity","person or system"),key("k-account","account"),key("k-root","full control of a host"),key("k-share","file share"),key("e-trust","SSH key or other trust",1),key("e-power","gives control",1),v.nodes.some(n=>n.kind==="domain")?key("k-domain","domain"):null,v.nodes.some(n=>n.kind==="control")?key("k-control","management system"):null,v.edges.some(e=>e.kind==="session")?key("e-session","logged in",1):null],"No accounts are described."),
   information:(v,p)=>plain(v,p,[key("k-store x-yes","attacker can get it"),key("k-secret","SSH key"),key("e-sent","moved by real software",1),key("e-described","software not built yet",1)],"No information is described.")}[view];
  app.replaceChildren(h("header",{},ENVS.length>1?h("a",{href:"#"},"All environments"):null,h("h1",{},e.name),e.title?h("p",{},e.title):null,e.summary?h("p",{class:"soft"},e.summary):null,e.source_url?h("p",{},"Source: ",h("a",{href:e.source_url},e.source_title)):null),
   h("nav",{},VIEWS.map(([k,t])=>h("button",{"aria-current":String(k===view),onclick:()=>location.hash=encodeURIComponent(e.name)+"/"+k},t))),
