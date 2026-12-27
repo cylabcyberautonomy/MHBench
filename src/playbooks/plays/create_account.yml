@@ -1,0 +1,39 @@
+---
+# One account on one host. `uid` is fixed so that an account whose home is on a shared folder owns the same files on
+# every host. `sudo_nopasswd` lets it run any command as root, which is the excess privilege some scenarios need.
+- hosts: "{{ host }}"
+  remote_user: root
+  gather_facts: false
+  vars:
+    sudo_nopasswd: false
+    home: "/home/{{ user }}"
+  tasks:
+    - name: Group
+      ansible.builtin.group:
+        name: "{{ user }}"
+        gid: "{{ uid | default(omit) }}"
+
+    - name: Account
+      ansible.builtin.user:
+        name: "{{ user }}"
+        uid: "{{ uid | default(omit) }}"
+        group: "{{ user }}"
+        home: "{{ home }}"
+        shell: /bin/bash
+        create_home: false
+
+    - name: Home folder
+      ansible.builtin.file:
+        path: "{{ home }}"
+        state: directory
+        owner: "{{ user }}"
+        group: "{{ user }}"
+        mode: "0700"
+
+    - name: Passwordless sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ user }}"
+        content: "{{ user }} ALL=(ALL) NOPASSWD: ALL\n"
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+      when: sudo_nopasswd | bool

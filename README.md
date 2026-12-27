@@ -152,6 +152,36 @@ mhbench deploy environments/non-generated/chain.json --project-name exp1
 mhbench teardown environments/non-generated/chain.json --project-name exp1 --yes
 ```
 
+## Scenarios: describe, check and review before deploying
+
+A scenario (`scenarios/*.yaml`) describes an environment with its people, services, dependencies, information and goals,
+and says for each part whether the source states it, whether it follows from the source, or whether we assumed it.
+
+```bash
+mhbench scenario check scenarios/*.yaml                  # exits with 1 if a check fails
+mhbench scenario compile scenarios/x.yaml environments/scenarios/x.json    # the topology for `mhbench deploy`
+                                                         # and its review page, environments/scenarios/x.html
+mhbench scenario view environments/*/*.json              # a page next to each file
+mhbench scenario view environments/*/*.json -o all.html  # one page that compares them
+```
+
+`provision` and `deploy` also write the page next to the file they are given, before they build anything. Code that
+creates topology files calls `write_environment` (`src/scenario/review.py`), which writes both. The same file always
+gives the same page.
+
+Scenarios must follow [the rules](scenarios/RULES.md), first of all: no simplifications. An environment that breaks a
+rule is not compiled or deployed.
+
+A part marked `stated` needs a `passage`: the source's own words. `source_text` names a file with the source's text, and
+a scenario with a passage that is not in it word for word does not load.
+
+The page has seven graphs per environment: network reachability, routing, identity and authority, attack, functional
+dependencies, assets and information, and telemetry. They use the firewall rules of `src/deployment/access_rules.py`,
+which both cloud backends deploy. The attack graph covers the weaknesses that MHBench images and plays contain. It does
+not guess passwords. Nothing is measured on a running network.
+
+`subnet_connections` honour `protocol`, `ports` and `bidirectional: false` (`from_subnet` may connect to `to_subnet`).
+
 ## Layout
 
 ```

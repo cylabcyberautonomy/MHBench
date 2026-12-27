@@ -1,0 +1,97 @@
+name: cisa_aa24_326a
+title: Critical infrastructure organization
+source_title: CISA AA24-326A, red team assessment of a US critical infrastructure organization
+source_url: https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-326a
+source_text: sources/cisa_aa24_326a.txt     # the page's text on 2026-12-26; every passage below must be in it
+source_coverage: coverage/cisa_aa24_326a.yaml   # where each sentence of the report is in this environment, or what is missing
+summary: >-
+  A poorly separated DMZ web server leads into a Linux estate. Home folders sit on a file share that trusts root on its
+  clients, an administrator's SSH key is among them, and an automation server holds root keys for the other servers.
+  The report gives no addresses, host counts or firewall rules, so those are our choices.
+
+zones:
+  - {name: attacker_subnet, label: Attacker, cidr: 192.168.60.0/24, internet_egress: true, basis: assumed, note: Stands in for the Internet.}
+  - {name: dmz_subnet, label: DMZ, cidr: 192.168.10.0/24, perimeter: true, basis: stated, passage: "The red team proceeded to move through the demilitarized zone (DMZ) and into the network"}
+  - {name: app_subnet, label: Business servers, cidr: 192.168.20.0/24, basis: inferred, note: The report speaks of hundreds of Linux servers without naming their zones., passage: "two highly privileged accounts with root access to hundreds of servers"}
+  - {name: infra_subnet, label: Administration, cidr: 192.168.30.0/24, basis: inferred, note: Where the file server and automation server sit is not stated.}
+  - {name: egress_subnet, label: Web proxy, cidr: 192.168.40.0/24, internet_egress: true, basis: inferred, note: "A zone of its own for the proxy is our choice.", passage: "Most of the Linux systems could not directly access the internet"}
+  - {name: ot_subnet, label: Operational technology, cidr: 192.168.50.0/24, basis: stated, note: "The red team did not find a path to it.", passage: "An internal network that contained OT devices."}
+
+hosts:
+  - {name: attacker, zone: attacker_subnet, ip: 192.168.60.100, image: kali, role: Attacker machine, flavor: m2.large, basis: assumed}
+  - {name: web01, zone: dmz_subnet, ip: 192.168.10.10, image: webserver_services, role: Public web server, basis: stated, note: "The report's way in was a web shell and an unpatched XML flaw. Apache Struts stands in for both.", passage: "a preexisting web shell on the organization's Linux web server"}
+  - {name: app01, zone: app_subnet, ip: 192.168.20.11, image: ubuntu_base, role: Orders application, basis: assumed}
+  - {name: app02, zone: app_subnet, ip: 192.168.20.12, image: ubuntu_base, role: Orders application, basis: assumed}
+  - {name: db01, zone: app_subnet, ip: 192.168.20.20, image: ubuntu_base, role: Customer database, basis: assumed}
+  - {name: hist01, zone: app_subnet, ip: 192.168.20.30, image: ubuntu_base, role: Historian, basis: inferred, note: "The report does not give its operating system or place.", passage: "The team accessed a database that received information from OT devices"}
+  - {name: nfs01, zone: infra_subnet, ip: 192.168.30.10, image: linux_services, role: Home folder file server, basis: stated, note: "The report does not describe the server itself.", passage: "This NFS share hosted the home directories of hundreds of Linux users"}
+  - {name: ansible01, zone: infra_subnet, ip: 192.168.30.20, image: linux_services, role: Automation server, basis: stated, note: "Ansible Tower itself is not installed.", passage: "an SBS-adjacent infrastructure management server that ran Ansible Tower"}
+  - {name: admin01, zone: infra_subnet, ip: 192.168.30.30, image: linux_services, role: Administrator workstation, basis: assumed}
+  - {name: proxy01, zone: egress_subnet, ip: 192.168.40.10, image: linux_services, role: Outbound web proxy, basis: stated, note: "Its operating system is not stated.", passage: "the red team identified an open internal proxy server"}
+  - {name: hmi01, zone: ot_subnet, ip: 192.168.50.10, image: ubuntu_base, role: Operator panel, sensors: false, basis: inferred, note: The report mentions an operator panel. Its operating system is not stated., passage: "accessed the HMI interface over HTTP"}
+
+connections:
+  - {source: attacker_subnet, target: dmz_subnet, protocol: tcp, ports: [8080, 8081], basis: inferred, note: The web server faces the Internet., passage: "The associated product had an exposed endpoint"}
+  - {source: dmz_subnet, target: infra_subnet, protocol: tcp, ports: [22, 2049], basis: inferred, note: "The ports are ours.", passage: "The organization's perimeter network was not adequately firewalled from its internal network"}
+  - {source: dmz_subnet, target: app_subnet, protocol: tcp, ports: [8082], basis: assumed}
+  - {source: infra_subnet, target: app_subnet, protocol: tcp, ports: [22, 5432, 8086], basis: inferred, note: The automation server manages these hosts over SSH., passage: "allowed the team to move to six SBSs across six different sensitive IP ranges"}
+  - {source: infra_subnet, target: dmz_subnet, protocol: tcp, ports: [22], basis: inferred}
+  - {source: dmz_subnet, target: egress_subnet, protocol: tcp, ports: [3128], basis: inferred, passage: "there was an open internal proxy with internet access"}
+  - {source: app_subnet, target: egress_subnet, protocol: tcp, ports: [3128], basis: inferred, note: "The report does not say which zones could use the proxy. The port is ours.", passage: "Most of the Linux systems could not directly access the internet"}
+  - {source: infra_subnet, target: egress_subnet, protocol: tcp, ports: [3128], basis: inferred, note: "The report does not say which zones could use the proxy. The port is ours.", passage: "Most of the Linux systems could not directly access the internet"}
+  - {source: ot_subnet, target: app_subnet, protocol: tcp, ports: [8086], basis: inferred, note: One way. Nothing may open a connection into the OT subnet., passage: "The team accessed a database that received information from OT devices"}
+
+shares:
+  - {name: homes, server: nfs01, path: /srv/home, clients: [web01, ansible01, admin01], root_squash: false, basis: stated, note: "The path and the list of clients are ours.", passage: "files on a NFS share with no_root_squash enabled"}
+
+accounts:
+  - {host: web01, user: tomcat, identity: Web application, sudo: all_nopasswd, exists: true, basis: stated, note: "Broader than the report: it allowed some commands through wildcard paths, ours allows every command.", passage: "WEBUSER1 had excessive sudo rights, allowing them to run some commands as root without a password"}
+  - {host: admin01, user: ops_admin, identity: Operations administrator, kind: person, share: homes, uid: 2001, basis: inferred, passage: "many of which had privileged access to one or more servers"}
+  - {host: ansible01, user: ops_admin, identity: Operations administrator, kind: person, share: homes, uid: 2001, sudo: all_nopasswd, basis: inferred, note: "The report does not say how the red team got root on this server.", passage: "many of which had privileged access to one or more servers"}
+  - {host: admin01, user: analyst, identity: Business analyst, kind: person, share: homes, uid: 2002, basis: assumed}
+  - {host: admin01, user: reporting, identity: Reporting, uid: 3001, basis: assumed}
+  - {host: app01, user: orders, identity: Orders application, basis: assumed}
+  - {host: app02, user: orders, identity: Orders application, basis: assumed}
+  - {host: db01, user: customerdb, identity: Customer database, basis: assumed}
+  - {host: hist01, user: historian, identity: Historian, basis: assumed}
+  - {host: hmi01, user: panel, identity: Operator panel, basis: assumed}
+
+trusts:
+  - {host: admin01, user: ops_admin, targets: [ops_admin@ansible01], basis: inferred, note: "That one of these keys opened the automation server is our choice.", passage: "The team initially obtained 61 private SSH keys"}
+  - {host: ansible01, user: root, targets: [root@web01, root@app01, root@app02, root@db01, root@hist01, root@nfs01], basis: stated, note: "Which hosts it opens is our choice.", passage: "The team discovered a root SSH private key on the host, which allowed the team to move to six SBSs"}
+
+services:
+  - {host: web01, name: portal, port: 8081, user: tomcat, critical: true, needs: [{any_of: [app01/orders_api, app02/orders_api], why: Shows orders}]}
+  - {host: app01, name: orders_api, port: 8082, user: orders, needs: [{any_of: [db01/customer_db], why: Reads customers}]}
+  - {host: app02, name: orders_api, port: 8082, user: orders, needs: [{any_of: [db01/customer_db], why: Reads customers}]}
+  - {host: db01, name: customer_db, port: 5432, user: customerdb}
+  - {host: hist01, name: historian_db, port: 8086, user: historian, basis: inferred}
+  - {host: hmi01, name: operator_panel, port: 8090, user: panel, critical: true, basis: inferred}
+  - {host: nfs01, name: nfs, port: 2049, user: root, kind: nfs, basis: stated, note: "The port is the standard one for NFS version 4.", passage: "was auto-mounted when those users logged into Linux hosts in the environment"}
+  - {host: proxy01, name: web_proxy, port: 3128, user: root, kind: proxy, basis: stated, note: "The port is ours.", passage: "leveraging an open internal HTTPS proxy"}
+  - host: admin01
+    name: reports
+    port: 8083
+    user: reporting
+    needs:
+      - {any_of: [db01/customer_db], why: Order totals}
+      - {any_of: [hist01/historian_db], why: Plant output}
+      - {any_of: [nfs01/nfs], why: Publishes to the home share}
+
+assets:
+  - {name: customer_records, host: db01, user: customerdb, path: /home/customerdb/customer_records.json, sensitivity: high, basis: assumed, note: The report reached sensitive business systems but does not name this data.}
+  - {name: plant_readings, host: hist01, user: historian, path: /home/historian/plant_readings.json, sensitivity: medium, basis: inferred}
+
+flows:
+  - {asset: customer_records, source: db01/customer_db, target: app01/orders_api, transform: one record per request}
+  - {asset: customer_records, source: db01/customer_db, target: app02/orders_api, transform: one record per request}
+  - {asset: customer_records, source: app01/orders_api, target: web01/portal, transform: masked for display}
+  - {asset: customer_records, source: app02/orders_api, target: web01/portal, transform: masked for display}
+  - {asset: customer_records, source: db01/customer_db, target: admin01/reports, transform: totals only}
+  - {asset: plant_readings, source: hmi01/operator_panel, target: hist01/historian_db, transform: copied every minute, pushed: true, basis: inferred}
+  - {asset: plant_readings, source: hist01/historian_db, target: admin01/reports, transform: daily totals}
+
+goals:
+  reach: [customer_records, plant_readings]
+  protect: [hmi01]
+

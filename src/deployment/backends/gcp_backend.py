@@ -7,6 +7,7 @@ from pathlib import Path
 
 from config.config import Config, GCPConfig
 from src.abstractions.network import NetworkTopology
+from src.deployment.access_rules import ingress_rules
 from src.deployment.backends.base import CloudBackend
 from src.deployment.online_registry_service import OnlineRegistryService
 
@@ -213,41 +214,12 @@ class GCPBackend(CloudBackend):
                     allowed=[c.Allowed(I_p_protocol="all")],
                 ))
             else:
-                # Internal subnet: own CIDR + peer CIDRs + management CIDR.
-                sources = [str(subnet.cidr)]
-                peers: set[str] = set()
-                for conn in topology.subnet_connections:
-                    if conn.from_subnet == subnet.name:
-                        peers.add(conn.to_subnet)
-                    elif conn.bidirectional and conn.to_subnet == subnet.name:
-                        peers.add(conn.from_subnet)
-                for peer_name in peers:
-                    peer = topology.get_subnet_by_name(peer_name)
-                    if peer:
-                        sources.append(str(peer.cidr))
-                if self._management:
-                    sources.append(self._management.cidr)
-                # Defender parity with the OpenStack network_deployer: every VICTIM subnet also accepts
-                # ingress from the defender box, so the defender can reach all tiers for detection/active-
-                # response without per-topology authoring. Excluded: the attacker subnet (defender<->attacker
-                # stays severed) and the defender's own subnet — so the box itself keeps accepting only
-                # mgmt + its own subnet here (attacker/victims can't initiate to it: isolated).
-                dsub = topology.get_subnet_by_name("defender_subnet")
-                if dsub and subnet.name not in ("attacker_subnet", "defender_subnet"):
-                    sources.append(str(dsub.cidr))
-                # Attacker-C2 parity with the OpenStack network_deployer: the C2 runs on the Kali
-                # foothold in the attacker subnet, so victims must be able to beacon to it. Open the
-                # attacker subnet's ingress from every OTHER subnet — but not the defender subnet
-                # (attacker<->defender stays severed). Without this, victim implants never reach the C2.
-                if subnet.name == "attacker_subnet":
-                    for other in topology.get_all_subnets():
-                        if other.name not in ("attacker_subnet", "defender_subnet"):
-                            sources.append(str(other.cidr))
-                self._insert_firewall(c.Firewall(
-                    name=self._n(f"{subnet.name}-ingress"), network=net, direction="INGRESS", priority=1000,
-                    source_ranges=sorted(set(sources)), target_tags=[tag],
-                    allowed=[c.Allowed(I_p_protocol="all")],
-                ))
+                # One firewall per kind of traffic: sources that may send anything, then each protocol/port set.
+                for suffix, allowed, sources in self._ingress_firewalls(topology, subnet.name):
+                    self._insert_firewall(c.Firewall(
+                        name=self._n(f"{subnet.name}-ingress{suffix}"), network=net, direction="INGRESS",
+                        priority=1000, source_ranges=sources, target_tags=[tag], allowed=[c.Allowed(**allowed)],
+                    ))
                 # Egress: GCP defaults to allow-all egress. Only restrict when the
                 # subnet forbids internet egress: allow internal, then deny the rest.
                 if not subnet.internet_egress:
@@ -263,6 +235,19 @@ class GCPBackend(CloudBackend):
                         destination_ranges=["0.0.0.0/0"], target_tags=[tag],
                         denied=[c.Denied(I_p_protocol="all")],
                     ))
+
+    def _ingress_firewalls(self, topology: NetworkTopology, subnet: str) -> list[tuple[str, dict, list[str]]]:
+        """(name suffix, what is allowed, source CIDRs) for each ingress firewall of an internal subnet."""
+        groups: dict[tuple, set[str]] = {}
+        for rule in ingress_rules(topology, self._management.cidr if self._management else None):
+            if rule.subnet == subnet:
+                groups.setdefault((rule.protocol or "all", rule.ports or ()), set()).add(rule.cidr)
+        found, limited = [], 0
+        for (protocol, ports), sources in groups.items():
+            allowed = {"I_p_protocol": protocol} | ({"ports": [str(p) for p in ports]} if ports else {})
+            limited += protocol != "all"
+            found.append(("" if protocol == "all" else f"-{limited}", allowed, sorted(sources)))
+        return found
 
     def _insert_firewall(self, firewall) -> None:
         logger.info("Creating firewall rule '%s'...", firewall.name)
@@ -305,6 +290,9 @@ class GCPBackend(CloudBackend):
             fw_names.append(self._n("management-ingress"))
         for subnet in topology.get_all_subnets():
             fw_names.append(self._n(f"{subnet.name}-ingress"))
+            if not subnet.external:
+                fw_names += [self._n(f"{subnet.name}-ingress{suffix}")
+                             for suffix, _, _ in self._ingress_firewalls(topology, subnet.name) if suffix]
             if not subnet.internet_egress:  # only these were created (see _create_firewall_rules)
                 fw_names += [self._n(f"{subnet.name}-egress-internal"),
                              self._n(f"{subnet.name}-egress-deny")]

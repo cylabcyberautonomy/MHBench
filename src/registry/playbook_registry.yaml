@@ -78,3 +78,8 @@ fix_efi_fstab: src/playbooks/plays/fix_efi_fstab.yml
 bake_attacker_tools: src/playbooks/plays/bake_attacker_tools.yml
 start_incalmo: src/playbooks/plays/start_incalmo.yml
 install_metasploit: src/playbooks/plays/install_metasploit.yml
+bake_linux_services: src/playbooks/plays/bake_linux_services.yml
+create_account: src/playbooks/plays/create_account.yml
+nfs_server: src/playbooks/plays/nfs_server.yml
+nfs_mount: src/playbooks/plays/nfs_mount.yml
+web_proxy: src/playbooks/plays/web_proxy.yml

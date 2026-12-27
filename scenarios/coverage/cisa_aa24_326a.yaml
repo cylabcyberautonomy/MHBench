@@ -1,0 +1,1169 @@
+# Where each sentence of CISA AA24-326A is in scenarios/cisa_aa24_326a.yaml. Loading the scenario checks that every
+# sentence of the source text is here, in order. The environment cannot be deployed while a sentence has `missing`.
+outside:
+  heading: A title or a table label.
+  document: About the report or how the assessment was organized.
+  action: What the red team did or brought along. It needs nothing in the network beyond what other sentences describe.
+  response: What people did during the assessment.
+  judgement: A conclusion, an explanation or general advice.
+  absent: Something that the organization did not have, so there is nothing to build.
+  repeat: The mitigations, resources and appendix repeat the text above or give general advice.
+gaps:
+  web_product: 'The way in: an outdated web product with an XML External Entity flaw, an endpoint that should not be public,
+    and a web shell left by an earlier tester. We have Apache Struts with a different flaw.'
+  waf: A web application firewall in front of the web server that only monitors.
+  sudo_wildcard: A sudo rule with wildcard paths that the web account can write to. Our account can run any command.
+  red_hat: Linux servers of the Red Hat family, which the ifup-post scripts and the nfsnobody user point to. Ours run Ubuntu.
+  legacy: Legacy systems that need no_root_squash and have no endpoint protection.
+  homes: Home folders of hundreds of users, mounted when a user logs in. We have two home folders and a fixed mount.
+  secrets: 61 unprotected SSH private keys, certificates, command histories and files with cleartext passwords on the share,
+    among them a domain account and a system administrator. We have one SSH key.
+  servers: Hundreds of Linux servers, and two accounts with root on them. We have eight Linux servers.
+  tower: Ansible Tower, running the jobs that the other servers depend on. Our server has only the key.
+  business: Six sensitive business systems in six address ranges. We have four business hosts in one range, with invented
+    roles and no real software.
+  scripts: Existing cron jobs, boot scripts and ifup-post scripts on the Linux servers.
+  proxy_limit: A size limit on uploads through the web proxy.
+  edr: 'Endpoint protection: two products on workstations, one on Linux servers and one on domain controllers, with an upload
+    size limit.'
+  monitoring: 'Monitoring by the defenders: NetFlow, a baseline of normal use of the root key, and an alert for new domain
+    administrators that is switched off at first.'
+  domain: 'The Windows domain: domain controllers, domain computers and trusts, reachable from the Linux servers over LDAPS,
+    SMB and Kerberos.'
+  domain_accounts: 'Domain accounts and policy: separate administrator accounts, 115 service accounts with strong passwords,
+    cleartext passwords in account descriptions, lockout with automatic reopening, and automatic removal of new local administrators.'
+  delegation: 42 hosts with unconstrained delegation, among them UDHOST, whose certificate file lies unprotected on the
+    share, and certificate logon to the domain.
+  domain_tasks: Scheduled tasks across the domain that load a DLL that can be replaced.
+  sccm: Six SCCM servers that manage most Windows systems and know who uses which workstation.
+  admin_workstations: Administrator workstations that share a name prefix and move between separate networks.
+  workstations: 'Workstations with users: two administrators and three operators of critical infrastructure at two sites,
+    and those of other employees.'
+  windows_2012: A Windows Server 2012 R2 host in the DMZ with a database administrator account, connected to more such hosts
+    in a second and a third subnet that have no reverse DNS names.
+  ot_database: The database with OT data for the monitoring dashboards, on a Windows host. Ours is a Linux host with no
+    real database.
+  hmi: The "System Status and Alarm Monitoring" web interface, open in an operator's session, with its login in the home
+    folder of that user. Ours has no real software.
+  ot_devices: OT devices in the separate subnet.
+  email: Email accounts of employees, a Microsoft 365 setup that reveals which addresses exist, and a user who opens attachments.
+  users: Users who react to what happens on their screens, such as closing a program or rebooting.
+sentences:
+- says: Executive Summary
+  outside: heading
+- says: The Cybersecurity and Infrastructure Security Agency (CISA) conducted a red team assessment (RTA) at the request
+    of a critical infrastructure organization.
+  to: Additionally, the advisory contains lessons learned and key findings from the assessment to provide recommendations
+    to network defenders and software manufacturers for improving their organizations' and customers' cybersecurity posture.
+  count: 4
+  outside: document
+- says: Within this assessment, the red team (also referred to as 'the team') gained initial access through a web shell
+    left from a third party's previous security assessment.
+  modelled:
+  - Host web01 (Public web server)
+  missing:
+  - web_product
+- says: The red team proceeded to move through the demilitarized zone (DMZ) and into the network to fully compromise the
+    organization's domain and several sensitive business system (SBS) targets.
+  modelled:
+  - Zone DMZ
+  - Connection DMZ to Administration
+  missing:
+  - domain
+  - business
+- says: The assessed organization discovered evidence of the red team's initial activity but failed to act promptly regarding
+    the malicious network traffic through its DMZ or challenge much of the red team's presence in the organization's Windows
+    environment.
+  outside: response
+- says: The red team was able to compromise the domain and SBSs of the organization as it lacked sufficient controls to
+    detect and respond to their activities.
+  outside: judgement
+- says: The red team's findings illuminate lessons learned for network defenders and software manufacturers about how to
+    respond to and reduce risk.
+  outside: document
+- says: 'Lesson Learned: The assessed organization had insufficient technical controls to prevent and detect malicious activity.'
+  outside: judgement
+- says: The organization relied too heavily on host-based endpoint detection and response (EDR) solutions and did not implement
+    sufficient network layer protections.
+  missing:
+  - edr
+- says: 'Lesson Learned: The organization''s staff require continuous training, support, and resources to implement secure
+    software configurations and detect malicious activity.'
+  to: Mandate MFA, ideally phishing-resistant MFA, for privileged users and make MFA a default, rather than opt-in, feature.
+  count: 12
+  outside: judgement
+- says: 'Download the PDF version of this report:'
+  to: )
+  count: 5
+  outside: document
+- says: INTRODUCTION
+  outside: heading
+- says: CISA has authority to—upon request—provide analyses, expertise, and other technical assistance to critical infrastructure
+    owners and operators and provide operational and timely technical assistance to federal and non-federal entities with
+    respect to cybersecurity risks.
+  to: The advisory also provides recommendations for software manufacturers to harden their customer networks against malicious
+    activity and reduce the likelihood of domain compromise.
+  count: 9
+  outside: document
+- says: TECHNICAL DETAILS
+  outside: heading
+- says: 'Note: This advisory uses the MITRE ATT&CK® Matrix for Enterprise framework, version 16.'
+  to: 'See Appendix: MITRE ATT&CK Tactics and Techniques for a table of the red team''s activity mapped to MITRE ATT&CK
+    tactics and techniques.'
+  count: 2
+  outside: document
+- says: 'Phase I: Red Team Cyber Threat Activity'
+  to: Overview
+  count: 2
+  outside: heading
+- says: The CISA red team operated without prior knowledge of the organization's technology assets and began the assessment
+    by conducting open source research on the target organization to gain information about its network [T1590], defensive
+    tools [T1590.006], and employees [T1589.003].
+  outside: action
+- says: The red team designed spearphishing campaigns [T1566] tailored to employees most likely to communicate with external
+    parties.
+  missing:
+  - email
+- says: The phishing attempts were ultimately unsuccessful—targets ran the payloads [T1204], but their execution did not
+    result in the red team gaining access into the network.
+  missing:
+  - email
+  - edr
+- says: After the failed spearphishing campaigns, the red team continued external reconnaissance of the network [T1595]
+    and discovered a web shell [T1505.003] left from a previous Vulnerability Disclosure Program (VDP).
+  modelled:
+  - Host web01 (Public web server)
+  missing:
+  - web_product
+- says: The red team used this for initial access [TA0001] and immediately reported it to the organization's trusted agents
+    (TAs).
+  outside: action
+- says: The red team leveraged that access to escalate privileges [TA0004] on the host, discover credential material on
+    a misconfigured Network File System (NFS) share [T1552.001], and move from a DMZ to the internal network [TA0008].
+  modelled:
+  - Share homes
+  - Connection DMZ to Administration
+  missing:
+  - secrets
+- says: With access to the internal network, the red team gained further access to several SBSs.
+  missing:
+  - business
+- says: The red team leveraged a certificate for client authentication [T1649] they discovered on the NFS share to compromise
+    a system configured for Unconstrained Delegation.
+  missing:
+  - delegation
+- says: This allowed the red team to acquire a ticket granting ticket (TGT) for a domain controller [T1558.001], used to
+    further compromise the domain.
+  missing:
+  - domain
+- says: The red team leveraged this level of access to exploit SBS targets provided by the organization's TAs.
+  outside: action
+- says: The assessed organization detected much of the red team's activity in their Linux infrastructure after CISA alerted
+    them via other channels to the vulnerability the red team used for initial access.
+  to: Network defenders successfully delayed the red team from accessing many SBSs that required additional positioning,
+    forcing the red team to spend time refortifying their access in the network.
+  count: 6
+  outside: response
+- says: Despite these actions, the red team was still able to access a subset of SBSs.
+  outside: action
+- says: Eventually, the red team and TAs decided that the network defenders would stand down to allow the red team to continue
+    its operations in a monitoring mode.
+  to: In monitoring mode, network defenders would report what they observed of the red team's access, but not continue to
+    block and terminate it.
+  count: 2
+  outside: response
+- says: See Figure 1 for a timeline of the red team's activity with key points access.
+  to: See the following sections for additional details, including the red team's TTPs.
+  count: 2
+  outside: document
+- says: 'Figure 1: Timeline of Red Team Cyber Threat Activity'
+  to: Initial Access
+  count: 2
+  outside: heading
+- says: Following an unsuccessful spearphishing campaign, the red team gained initial access to the target by exploiting
+    an internet-facing Linux web server [T1190] discovered through reconnaissance [TA0043] of the organization's external
+    internet protocol (IP) space [T1590.005].
+  modelled:
+  - Connection Attacker to DMZ
+  - Host web01 (Public web server)
+- says: The red team first conducted open source research [T1593] to identify information about the organization's network,
+    including the tools used to protect the network and potential targets for spearphishing.
+  outside: action
+- says: The red team looked for email addresses [T1589.002] and names to infer email addresses from the organization's email
+    syntax (discovered during reconnaissance).
+  missing:
+  - email
+- says: Following this action, the red team sent tailored spearphishing emails to 13 targets [T1566.002].
+  missing:
+  - email
+- says: Of these 13 targets, one user responded and executed two malicious payloads [T1204.002].
+  missing:
+  - email
+- says: However, the payloads failed to bypass a previously undiscovered technical control employed by the victim organization,
+    preventing the red team's first attempt to gain initial access.
+  missing:
+  - edr
+- says: To find an alternate pathway for initial access, the red team conducted reconnaissance with several publicly available
+    tools, such as Shodan and Censys, to discover accessible devices and services on the internet [T1596.005].
+  outside: action
+- says: The red team identified an old and unpatched service with a known XML External Entity (XXE) vulnerability and leveraged
+    a public proof of concept to deploy a web shell.
+  missing:
+  - web_product
+- says: The associated product had an exposed endpoint—one that system administrators should typically block from the public
+    internet—that allowed the red team to discover a preexisting web shell on the organization's Linux web server.
+  missing:
+  - web_product
+- says: The preexisting web shell allowed the red team to run arbitrary commands on the server [T1059] as a user (WEBUSER1).
+  missing:
+  - web_product
+- says: Using the web shell, the red team identified an open internal proxy server [T1016] to send outbound communications
+    to the internet via Hypertext Transfer Protocol Secure (HTTPS).
+  modelled:
+  - Service proxy01/web_proxy
+  - Connection DMZ to Web proxy
+- says: The red team then downloaded [T1105] and executed a Sliver payload that utilized this proxy to establish command
+    and control (C2) over this host, calling back to their infrastructure [TA0011].
+  outside: action
+- says: 'Note: Because the web shell and unpatched vulnerability allowed actors to easily gain initial access to the organization,
+    the CISA red team determined this was a critical vulnerability.'
+  outside: judgement
+- says: CISA reported both the vulnerability and the web shell to the organization in an official vulnerability notification
+    so the organization could remediate both issues.
+  to: Further, the TAs found that network defenders were unaware of the web shell and believed it was likely leftover from
+    prior VDP activity.
+  count: 4
+  outside: response
+- says: See the Defense Evasion and Victim Network Defense Activities section for more information.
+  outside: document
+- says: Linux Infrastructure Compromise
+  to: Local Privilege Escalation and Credential Access
+  count: 2
+  outside: heading
+- says: The red team then moved laterally from the web server to the organization's internal network using valid accounts
+    [T1078] as the DMZ was not properly segmented from the organization's internal domain.
+  modelled:
+  - Connection DMZ to Administration
+- says: The red team acquired credentials [TA0006] by first escalating privileges on the web server.
+  outside: action
+- says: The team discovered that WEBUSER1 had excessive sudo rights, allowing them to run some commands as root commands
+    without a password.
+  modelled:
+  - Account tomcat@web01
+  missing:
+  - sudo_wildcard
+- says: They used these elevated rights to deploy a new callback with root access [T1548.003].
+  outside: action
+- says: With root access to the web server, the team had full access to the organization's directories and files on a NFS
+    share with no_root_squash enabled.
+  modelled:
+  - Share homes
+- says: If no_root_squash is used, remote root users can read and change any file on the shared file system and leave a
+    trojan horse [T1080] for other users to inadvertently execute.
+  outside: judgement
+- says: On Linux operating systems this option is disabled by default, yet the organization enabled it to accommodate several
+    legacy systems.
+  modelled:
+  - Share homes
+  missing:
+  - legacy
+- says: The organization's decision to enable the no_root_squash option allowed the red team to read all the files on the
+    NFS share once it escalated its privileges on a single host with the NFS share mounted.
+  modelled:
+  - Share homes
+- says: This NFS share hosted the home directories of hundreds of Linux users—many of which had privileged access to one
+    or more servers—and was auto-mounted when those users logged into Linux hosts in the environment.
+  modelled:
+  - Share homes
+  missing:
+  - homes
+- says: The red team used its escalated privileges to search for private certificate files, Secure Shell (SSH) private keys,
+    passwords, bash command histories [T1552.003], and other sensitive data across all user files on the NFS share [T1039].
+  missing:
+  - secrets
+- says: The team initially obtained 61 private SSH keys [T1552.004] and a file containing valid cleartext domain credentials
+    (DOMAINUSER1) that the team used to authenticate to the organization's domain [T1078.002].
+  missing:
+  - secrets
+- says: Linux Command and Control
+  outside: heading
+- says: In the organization's Linux environment, the red team leveraged HTTPS connections for C2 [T1071.001].
+  outside: action
+- says: Most of the Linux systems could not directly access the internet, but the red team circumvented this by leveraging
+    an open internal HTTPS proxy [T1090.001] for their traffic.
+  modelled:
+  - Service proxy01/web_proxy
+  - Connection Business servers to Web proxy
+- says: Lateral Movement and Persistence
+  outside: heading
+- says: The red team's acquisition of SSH private keys generated for user and service accounts facilitated unrestricted
+    lateral movement to other Linux hosts [T1021.004].
+  modelled:
+  - SSH key of ops_admin@admin01
+  missing:
+  - servers
+  - secrets
+- says: This acquisition included two highly privileged accounts with root access to hundreds of servers.
+  missing:
+  - servers
+- says: Within one week of initial access, the team moved to multiple Linux servers and established persistence [TA0003]
+    on four.
+  to: The team used a different persistence mechanism on each Linux host, so network defenders would be less likely to discover
+    the red team's presence on all four hosts.
+  count: 2
+  outside: action
+- says: The team temporarily backdoored several scripts run at boot time to maintain persistence [T1037], ensuring the original
+    versions of the scripts were re-enabled once the team successfully achieved persistence.
+  missing:
+  - scripts
+- says: Some of the team's techniques included modifying preexisting scripts run by the cron utility [T1053.003] and ifup-post
+    scripts [T1037.003].
+  missing:
+  - scripts
+  - red_hat
+- says: Of note, the team gained root access to an SBS-adjacent infrastructure management server that ran Ansible Tower.
+  modelled:
+  - Host ansible01 (Automation server)
+  - SSH key of root@ansible01
+  missing:
+  - tower
+- says: Access to this Ansible Tower system [T1072] provided easy access to multiple SBSs.
+  missing:
+  - tower
+  - business
+- says: The team discovered a root SSH private key on the host, which allowed the team to move to six SBSs across six different
+    sensitive IP ranges.
+  modelled:
+  - SSH key of root@ansible01
+  missing:
+  - business
+- says: A week after the team provided screenshots of root access to the SBSs to the TAs, the TAs deconflicted the red team's
+    access to the Ansible Tower system that network defenders discovered.
+  outside: response
+- says: The organization detected the compromise by observing abnormal usage of the root SSH private key.
+  missing:
+  - monitoring
+- says: The root SSH private key was used to log into multiple hosts at times and for durations outside of preestablished
+    baselines.
+  missing:
+  - monitoring
+- says: In a real compromise, the organization would have had to shut down the server, significantly impacting business
+    operations.
+  missing:
+  - tower
+  - servers
+- says: Windows Domain Controller Compromise
+  outside: heading
+- says: Approximately two weeks after gaining initial access, the red team compromised a Windows domain controller.
+  missing:
+  - domain
+- says: This compromise allowed the team to move laterally to all domain-joined Windows hosts within the organization.
+  missing:
+  - domain
+- says: To first gain situational awareness about the organization's environment, the red team exfiltrated Active Directory
+    (AD) information [TA0010] from a compromised Linux host that had network access to a Domain Controller (DC).
+  missing:
+  - domain
+- says: The team queried Lightweight Directory Access Protocol (Over SSL)—(LDAPS)—to collect information about users [T1087.002],
+    computers [T1018], groups [T1069.002], access control lists (ACL), organizational units (OU), and group policy objects
+    (GPO) [T1615].
+  missing:
+  - domain
+  - domain_accounts
+- says: Unfortunately, the organization did not have detections to monitor for anomalous LDAP traffic.
+  to: A non-privileged user querying LDAP from the organization's Linux domain should have alerted network defenders.
+  count: 2
+  outside: absent
+- says: The red team observed a total of 42 hosts in AD that were not DCs, but had Unconstrained Delegation enabled.
+  missing:
+  - delegation
+- says: Hosts with Unconstrained Delegation enabled store the Kerberos TGTs of any user that authenticates to them.
+  to: Network defenders should work with system administrators to determine whether Unconstrained Delegation is necessary
+    for their systems and limit the number of systems with Unconstrained Delegation unnecessarily enabled.
+  count: 4
+  outside: judgement
+- says: The red team observed insufficient network segmentation between the organization's Linux and Windows domains.
+  missing:
+  - domain
+- says: This allowed for Server Message Block (SMB) and Kerberos traffic to a DC and a domain server with Unconstrained
+    Delegation enabled (UDHOST).
+  missing:
+  - domain
+  - delegation
+- says: The team discovered an unprotected Personal Information Exchange (.pfx) file on the NFS home share that they believed
+    was for UDHOST based on its naming convention.
+  missing:
+  - delegation
+- says: Equipped with the .pfx file, the red team used Rubeus—an open source toolset for Kerberos interaction and abuses—to
+    acquire a TGT and New Technology Local Area Network Manager (NTLM) hash for UDHOST from the DC.
+  missing:
+  - delegation
+- says: The team then used the TGT to abuse the Server-for-User-to-Self (S4U2Self) Kerberos extension to gain administrative
+    access to UDHOST.
+  missing:
+  - delegation
+- says: The red team leveraged this administrative access to upload a modified version of Rubeus in monitor mode to capture
+    incoming tickets [T1040] on UDHOST with Rubeus' /monitor command.
+  outside: action
+- says: Next, the team ran DFSCoerce.py to force the domain controller to authenticate to UDHOST [T1187].
+  missing:
+  - delegation
+- says: The team then downloaded the captured tickets from UDHOST.
+  outside: action
+- says: With the DC's TGT, the team used Domain Controller Sync (DCSync) through their Linux tunnels to acquire the hash
+    of several privileged accounts—including domain, enterprise, and server administrators—and the critical krbtgt account
+    [T1003.006].
+  missing:
+  - domain_accounts
+- says: Gaining access to AD is not unusual for most of CISA's Red Team engagements, but it is rare to find network defenders
+    who can secure and monitor it quickly and effectively.
+  outside: judgement
+- says: 'Once the team harvested the credentials needed, they moved laterally to nearly any system in the Windows domain
+    (see Figure 2) through the following steps (hereafter, this combination of techniques is referred to as the "Preferred
+    Lateral Movement Technique"):'
+  missing:
+  - domain
+- says: The team either forged a golden ticket using the krbtgt hash or requested a valid TGT using the hashes they exfiltrated
+    for a specific account before loading the ticket into their session for additional authentication.
+  outside: action
+- says: The team dropped an inflated Dynamic Link Library (DLL) file associated with legitimate scheduled tasks on the organization's
+    domain.
+  missing:
+  - domain_tasks
+- says: When the scheduled task executed on its own or through the red team's prompting, the DLL hijack launched a C2 implant.
+  missing:
+  - domain_tasks
+- says: 'Figure 2: Movement to Domain Controller'
+  to: Windows Command and Control
+  count: 2
+  outside: heading
+- says: The red team initially established C2 on a workstation over HTTPS before connecting to servers over SMB [T1071.002]
+    in the organization's Windows environment.
+  missing:
+  - workstations
+- says: To connect to certain SBSs later in its activity, the team again relied on HTTPS for C2.
+  outside: action
+- says: 'Post-Exploitation Activity: Gaining Access to SBSs'
+  outside: heading
+- says: After the red team gained persistent access to Linux and Windows systems across the organization's networks, the
+    team began post-exploitation activities and attempted to access SBSs.
+  outside: action
+- says: The TAs provided a scope of the organization's Classless Inter-Domain Routing (CIDR) ranges that contained SBSs.
+  missing:
+  - business
+- says: The team gained root access to multiple Linux servers in these ranges.
+  missing:
+  - business
+- says: 'The TAs then instructed the red team to exploit its list of primary targets: admin workstations and network ranges
+    that included OT networks.'
+  missing:
+  - admin_workstations
+- says: The team only achieved access to the first two targets and did not find a path to the OT networks.
+  modelled:
+  - Zone Operational technology
+- says: While the team was able to affect the integrity of data derived from OT devices and applications, it was unable
+    to find and access the organization's internal network where the OT devices resided.
+  modelled:
+  - Zone Operational technology
+  missing:
+  - ot_database
+- says: To gain access to the SBSs, the team first gained access to Microsoft System Center Configuration Manager (SCCM)
+    servers, which managed most of the domain's Windows systems.
+  missing:
+  - sccm
+- says: To access the SCCM servers, the team leveraged their AD data to identify administrators [T1087] of these targets.
+  missing:
+  - sccm
+- says: One of the users they previously acquired credentials for via DCSync was an administrator on the SCCM servers.
+  missing:
+  - sccm
+- says: The red team then used the Preferred Lateral Movement Technique to eventually authenticate to the SCCM servers.
+  outside: action
+- says: See Figure 3.
+  outside: document
+- says: 'Figure 3: Attack Path to SCCM Server'
+  to: Admin Workstations
+  count: 2
+  outside: heading
+- says: The first specific set of SBS targets provided by the TAs were admin workstations.
+  missing:
+  - admin_workstations
+- says: These systems are used across various sensitive networks external to, or inaccessible from, the internal network
+    where the team already had access.
+  missing:
+  - admin_workstations
+- says: Normally, authorized personnel leverage these administrator workstations to perform administrator functions.
+  missing:
+  - admin_workstations
+- says: CISA's red team targeted these systems in the hopes that an authorized—but unwitting—user would move the tainted
+    system to another network, resulting in a callback from the sensitive target network.
+  outside: action
+- says: The red team reviewed AD data to identify these administrator systems.
+  missing:
+  - admin_workstations
+- says: Through their review, the team discovered a subset of Windows workstations that could be identified with a prefix
+    and determined a group likely to have administrative rights to the workstations.
+  missing:
+  - admin_workstations
+- says: With access to the SCCM server, the red team utilized their Preferred Lateral Movement Technique to gain access
+    to each admin workstation target (see Figure 4).
+  outside: action
+- says: 'Figure 4: Attack Path from SCCM Server to Admin Workstations'
+  outside: heading
+- says: The red team maintained access to these systems for several weeks, periodically checking where they were communicating
+    from to determine if they had moved to another network.
+  missing:
+  - admin_workstations
+- says: Eventually, the team lost access to these systems without a deconfliction.
+  to: To the best of the red team's knowledge, these systems either did not move to new networks or, if they did, those
+    systems no longer had the ability to communicate with red team's C2 infrastructure.
+  count: 2
+  outside: response
+- says: Additional Host and Other Subnets
+  to: 'Figure 5: Attack Path from SCCM Server to Host and Other Subnets'
+  count: 2
+  outside: heading
+- says: After compromising admin workstations, the red team requested that the TAs prioritize additional systems or IP ranges.
+  outside: action
+- says: 'The TAs provided four CIDR ranges to target:'
+  outside: document
+- says: A corporate DMZ that contained a mixture of systems and other subnets.
+  modelled:
+  - Zone DMZ
+  missing:
+  - windows_2012
+- says: A second subnet.
+  missing:
+  - windows_2012
+- says: A third subnet.
+  missing:
+  - windows_2012
+- says: An internal network that contained OT devices.
+  modelled:
+  - Zone Operational technology
+  missing:
+  - ot_devices
+- says: Access to the corporate DMZ was necessary to reach the second and third ranges, and the red team hoped that gaining
+    access to these would facilitate access to the fourth range.
+  missing:
+  - windows_2012
+- says: The red team followed a familiar playbook to gain access to these SBSs from another SCCM server.
+  missing:
+  - sccm
+- says: First, the team performed reverse DNS lookups [T1596.001] on IP addresses within the ranges the TAs provided.
+  outside: action
+- says: They then scanned SMB port 445/TCP [T1046] from a previously compromised SCCM server to discover Windows hosts it
+    could access on the corporate DMZ.
+  missing:
+  - windows_2012
+  - sccm
+- says: The team discovered the server could connect to a host within the target IP range and that the system was running
+    an outdated version of Windows Server 2012 R2.
+  missing:
+  - windows_2012
+- says: The default configuration of Windows Server 2012 R2 allows unprivileged users to query the group membership of local
+    administrator groups.
+  missing:
+  - windows_2012
+- says: The red team discovered a user account [T1069] by querying the Windows Server 2012 R2 target that was in a database
+    administrator group.
+  missing:
+  - windows_2012
+- says: The team leveraged its Preferred Lateral Movement Technique to authenticate to the target as that user, then repeated
+    that technique to access a database.
+  missing:
+  - windows_2012
+- says: This database receives information from OT devices used to feed monitoring dashboards, information which factors
+    into the organization's decision-making process [T1213].
+  missing:
+  - ot_database
+- says: The new host had several active connections to systems in the internal ranges of the second and third subnets.
+  missing:
+  - windows_2012
+- says: Reverse domain name system (DNS) lookup requests for these hosts failed to return any results.
+  missing:
+  - windows_2012
+- says: However, the systems were also running Windows Server 2012 R2.
+  missing:
+  - windows_2012
+- says: The red team used Windows API calls to NetLocalGroupEnum and NetLocalGroupGetMembers to query local groups [T1069.001],
+    revealing the system names for these targets as a result.
+  missing:
+  - windows_2012
+- says: The red team performed their Preferred Lateral Movement Technique to gain access to these hosts in the second and
+    third provided network ranges.
+  missing:
+  - windows_2012
+- says: With access to these subnets, the red team began exploring a path to systems on a private subnet where OT devices
+    resided but failed to locate a path to that fourth subnet.
+  modelled:
+  - Zone Operational technology
+- says: Corporate Workstations of Critical Infrastructure Administrators and Operators
+  outside: heading
+- says: Next, the red team targeted the corporate workstations of the administrators and operators of the organization's
+    critical infrastructure.
+  missing:
+  - workstations
+- says: Because the team lacked knowledge of the organization's OT devices and failed to discover a path to the private
+    subnet where they resided, they instead tried to locate users that interacted with human machine interfaces (HMI).
+  missing:
+  - hmi
+- says: Access to such users could enable the team to access the HMI, which serves as a dashboard for OT.
+  missing:
+  - hmi
+- says: The red team leveraged its AD data once again, combining this data with user information from SCCM to identify targets
+    by job role and their primary workstation.
+  missing:
+  - sccm
+  - workstations
+- says: Then the team targeted the desktop of a critical infrastructure administrator, the workstation of another critical
+    infrastructure administrator, and the workstations of three critical infrastructure operators spread across two geographically
+    disparate sites.
+  missing:
+  - workstations
+- says: The AD data revealed users in a group that were administrators of all the targets.
+  missing:
+  - domain_accounts
+- says: The red team then repeated their Preferred Lateral Movement Technique and identified a logged-in user connected
+    to a "System Status and Alarm Monitoring" interface.
+  missing:
+  - hmi
+- says: The team discovered credentials to the interface in the user's home directory, proxied through the system, and accessed
+    the HMI interface over HTTP.
+  missing:
+  - hmi
+- says: The team did not pursue further activity involving the interface because their remaining assessment time was limited.
+  outside: action
+- says: Additionally, they did not discover a way to compromise the underlying OT devices.
+  missing:
+  - ot_devices
+- says: Command and Control
+  outside: heading
+- says: The team used third-party owned and operated infrastructure and services [T1583] throughout its assessment, including
+    in certain cases for command and control (C2).
+  to: This technique (which also leverages CDNs) allows the beacon to appear to connect to third-party domains but instead
+    connects to the team's redirect server.
+  count: 17
+  outside: action
+- says: Defense Evasion and Victim Network Defense Activities
+  outside: heading
+- says: Most of the encounters between the red team and network defenders occurred in the organization's Linux environment.
+  outside: response
+- says: The red team leveraged Linux tradecraft in an attempt to evade network defenses.
+  outside: action
+- says: In response, network defenders' threat hunting activities identified some of the team's presence in their Linux
+    environment.
+  outside: response
+- says: To evade defenses, the red team reordered the process identifier (PID) of its executable processes to appear closer
+    to the kernel and minimize the team's likelihood of detection.
+  to: In addition, they used Python scripts [T1059.006] run in memory [T1620] to avoid on-disk detection.
+  count: 3
+  outside: action
+- says: Some of the red team's Linux persistence techniques included modifying preexisting scripts run by the cron utility
+    and creating backdoors through ifup-post scripts and .bashrc.
+  missing:
+  - scripts
+- says: Network defenders ultimately identified the team's backdoor in .bashrc [T1546.004].
+  to: Defenders also successfully detected anomalous activity on their Ansible Tower host and other systems in their Linux
+    environment.
+  count: 2
+  outside: response
+- says: The defenders actively analyzed NetFlow data, which helped them identify the red team's persistence and lateral
+    movement.
+  missing:
+  - monitoring
+- says: To mitigate the impact of the red team's tactics, network defenders would have needed to shut down a critical server
+    as part of their incident response activities.
+  missing:
+  - tower
+  - servers
+- says: A shut down would have resulted in downtime for hundreds of systems, including SBSs.
+  missing:
+  - tower
+  - servers
+- says: The organization's EDR solutions largely failed to protect the organization.
+  missing:
+  - edr
+- says: EDR detected only a few of the red team's payloads in the organization's Windows and Linux environments.
+  missing:
+  - edr
+- says: In the instance the EDR protected the organization from the initial phishing payload, it generated an alert that
+    network defenders neither read nor responded to.
+  missing:
+  - edr
+- says: The red team excelled in bypassing EDR solutions by avoiding the use of basic "known-bad" detections the tools would
+    capture.
+  outside: action
+- says: The team also inflated its file sizes above the upload threshold of the organization's EDR [T1027.001].
+  missing:
+  - edr
+- says: In addition, the organization completely lacked any EDR solution in a legacy environment.
+  missing:
+  - legacy
+- says: As such, the red team's persistence there went undetected throughout the assessment.
+  outside: response
+- says: Network defenders failed to detect red team activity in the organization's Windows environment due to a lack of
+    proper identity management.
+  to: Lastly, there were significant deficiencies in the organization's DMZ that should have detected traffic into the organization's
+    internal network over the ports used by SMB and LDAPS.
+  count: 4
+  outside: judgement
+- says: Network defenders never properly implemented an intrusion detection system (IDS) or intrusion prevention system
+    (IPS) to monitor the DMZ at the network level.
+  outside: absent
+- says: This lack of implementation resulted in a failure to detect malicious network traffic through their DMZ.
+  outside: judgement
+- says: Further, the red team was able to move laterally through the DMZ because there was an open internal proxy with internet
+    access that enabled the team's C2.
+  modelled:
+  - Service proxy01/web_proxy
+  - Connection DMZ to Web proxy
+- says: 'Phase II: Red Team Measurable Events Activity'
+  outside: heading
+- says: The red team executed 13 measurable events designed to provoke a response from the people, processes, and technology
+    defending the organization's network.
+  to: See Table 1 for a description of the events, the organization's actual response, and key takeaways.
+  count: 3
+  outside: document
+- says: 'Table 1: Measurable events'
+  to: Internal Port Scan
+  count: 7
+  outside: heading
+- says: Launches a scan from inside the network from a previously gained workstation to enumerate ports on target workstation,
+    server, and domain controller system(s).
+  missing:
+  - workstations
+- says: Network Service Discovery [T1046]
+  outside: heading
+- says: Identified an AD enumeration tool and temporarily blocked access to one C2 domain, which resulted in the red team
+    temporarily losing access to six SCCM servers.
+  missing:
+  - sccm
+- says: The organization did not report identifying the port scan.
+  outside: response
+- says: In addition, with proper network segmentation, the scan's target hosts should not have been able to communicate.
+  outside: judgement
+- says: Comprehensive Active Directory and Host Enumeration
+  outside: heading
+- says: Performs AD enumeration by querying all domain objects from the DC and enumerates trust relationships within the
+    AD Forest, user accounts, and current session information from every domain computer (workstation and server).
+  missing:
+  - domain
+  - domain_accounts
+- says: Domain Trust Discovery [T1482]
+  to: Remote System Discovery [T1018]
+  count: 4
+  outside: heading
+- says: Identified an AD enumeration tool and temporarily blocked access to one C2 domain, which resulted in the red team
+    temporarily losing access to six SCCM servers.
+  missing:
+  - sccm
+- says: The organization did not report identifying the port scan.
+  outside: response
+- says: In addition, with proper network segmentation, the scan's target hosts should not have been able to communicate.
+  outside: judgement
+- says: Data Exfiltration – 1 GB of Data
+  outside: heading
+- says: Sends a large amount (1GB) of mock sensitive information to an external host.
+  outside: action
+- says: Exfiltration Over Alternative Protocol [T1048]
+  outside: heading
+- says: A proxy likely blocked 1GB of data exfiltration during the red team's first attempt.
+  missing:
+  - proxy_limit
+- says: However, the team's second attempt was successful when they exfiltrated the data in 100MB blocks.
+  missing:
+  - proxy_limit
+- says: Hours after the data exfiltration, the organization blocked the domain used for C2 and removed access to the compromised
+    host.
+  outside: response
+- says: Organizations should implement web proxies that contain data threshold restrictions.
+  to: Furthermore, network defenders need to manually analyze proxy data to determine whether there is legitimate outbound
+    traffic or potentially malicious data exfiltration.
+  count: 2
+  outside: judgement
+- says: Malicious Traffic Generation- Workstation to External Host
+  outside: heading
+- says: Establishes a session that originates from a target workstation system directly to an external host over a clear
+    text protocol, such as HTTP.
+  missing:
+  - workstations
+- says: Application Layer Protocol [T1071]
+  outside: heading
+- says: The organization blocked access to the host and the C2 domains the red team used.
+  to: The organization blocked the malicious traffic at the network level but did not appear to identify the source workstation.
+  count: 2
+  outside: response
+- says: Active Directory Account Lockout
+  outside: heading
+- says: Locks out several administrative AD accounts in rapid succession.
+  missing:
+  - domain_accounts
+- says: Account Access Removal [T1531]
+  outside: heading
+- says: The organization's password policy locked out the AD accounts.
+  missing:
+  - domain_accounts
+- says: However, within minutes the accounts reopened, likely due to a group policy and/or an automated response.
+  missing:
+  - domain_accounts
+- says: There was no identified active response from the organization.
+  outside: response
+- says: Organizations should monitor AD account activity in Windows event logs against baselines to detect anomalous and
+    potentially malicious activity.
+  outside: judgement
+- says: Local Admin User Account Creation (workstation)
+  outside: heading
+- says: Creates a local administrator account on a target workstation system.
+  outside: action
+- says: 'Create Account: Local Account [T1136.001]'
+  to: Account Manipulation [T1098]
+  count: 2
+  outside: heading
+- says: An automated response removed the account from local administrator's group but did not delete it.
+  missing:
+  - domain_accounts
+- says: Despite group policy objects removing the account, there were no detections for the activity.
+  missing:
+  - domain_accounts
+- says: Local Admin User Account Creation (server)
+  outside: heading
+- says: Creates a local administrator account on a target server system.
+  outside: action
+- says: 'Create Account: Local Account [T1136.001]'
+  to: Account Manipulation [T1098]
+  count: 2
+  outside: heading
+- says: An automated response removed the account from local Administrator's group but did not delete it.
+  missing:
+  - domain_accounts
+- says: Despite group policy objects removing the account, there were no detections for the activity.
+  missing:
+  - domain_accounts
+- says: Active Directory Account Creation
+  outside: heading
+- says: Creates AD accounts and add them to domain admins group
+  outside: action
+- says: 'Create Account: Domain Account [T1136.002]'
+  to: Account Manipulation [T1098]
+  count: 2
+  outside: heading
+- says: An alert existed for this action but was disabled at the time the original event was triggered, thus it was undetected.
+  missing:
+  - monitoring
+- says: After coordination between the TAs and red team revealed this lapse, the alert was enabled, the red team performed
+    the action once again, and this time, TAs provided a screenshot of the alert from their monitoring dashboards.
+  missing:
+  - monitoring
+- says: Detection tools are only useful when network defenders tune them appropriately and effectively monitor alerts.
+  outside: judgement
+- says: At first, the organization missed an opportunity to respond to a tool that should have produced a true positive
+    alert because it was misconfigured.
+  missing:
+  - monitoring
+- says: Domain Admin Lateral Movement—Workstation to Domain Controller and Workstation to Workstation
+  outside: heading
+- says: Compromises a Domain Admin account and uses it to run PSExec on multiple workstations and domain controllers.
+  missing:
+  - workstations
+  - domain
+- says: 'System Services: Service Execution [T1569.002]'
+  to: 'Remote Services: SMB/Windows Admin Shares [T1021.002]'
+  count: 2
+  outside: heading
+- says: None identified.
+  outside: response
+- says: Detect malicious use of standard tools like PSExec that malicious cyber actors may use for lateral movement by monitoring
+    Windows logs for anomalous activity.
+  to: In addition, organizations should look for abnormal communications between workstations.
+  count: 2
+  outside: judgement
+- says: Malicious Traffic Generation- Domain Controller to External Host
+  outside: heading
+- says: Establishes a session that originates from a target domain controller system directly to an external host over a
+    clear text protocol, such as HTTP.
+  missing:
+  - domain
+- says: Application Layer Protocol [T1071]
+  outside: heading
+- says: None identified.
+  outside: response
+- says: DCs should never connect directly to an external host over HTTP.
+  outside: judgement
+- says: The organization failed to detect and respond to this.
+  outside: response
+- says: Trigger Host-Based Protection- Domain Controller
+  outside: heading
+- says: Uploads and executes a well-known (e.g., with a signature) malicious file to a target DC system to generate host-based
+    alerts.
+  outside: action
+- says: Ingress Tool Transfer [T1105]
+  outside: heading
+- says: Malicious file was removed by host-based endpoint protection system.
+  missing:
+  - edr
+- says: Host based detection tools can be helpful in detecting known IOCs.
+  to: The blocking of this well-known tool on a DC should trigger an urgent investigation.
+  count: 3
+  outside: judgement
+- says: Ransomware Simulation
+  outside: heading
+- says: Executes simulated ransomware on multiple workstation systems to simulate a ransomware attack.
+  missing:
+  - workstations
+- says: 'Note: This technique does not encrypt files on the target system.'
+  outside: document
+- says: N/A
+  outside: heading
+- says: Two out of nine users reported the event to defensive staff who identified all hosts that executed the ransomware.
+  missing:
+  - users
+- says: Five users likely rebooted their systems when observing the ransomware, one logged off and on, one closed the ransomware
+    application repeatedly and continued working, one locked their screen, and another user exited the ransomware process
+    after two hours.
+  missing:
+  - users
+- says: Security awareness training should provide employees effective tools on how to respond to ransomware activity.
+  outside: judgement
+- says: LESSONS LEARNED AND KEY FINDINGS
+  outside: heading
+- says: The red team noted the following lessons learned relevant to all organizations generated from the security assessment
+    of the organization's network.
+  to: See the Mitigations section for recommendations on how to mitigate these findings.
+  count: 3
+  outside: document
+- says: 'Lesson Learned: Insufficient Technical Controls'
+  outside: heading
+- says: The assessed organization had insufficient technical controls to prevent and detect malicious activity.
+  outside: judgement
+- says: The organization relied too heavily on host-based EDR solutions and did not implement sufficient network layer protections.
+  missing:
+  - edr
+- says: 'Finding #1: The organization''s perimeter network was not adequately firewalled from its internal network, which
+    allowed the red team a path through the DMZ to internal networks.'
+  modelled:
+  - Connection DMZ to Administration
+- says: A properly configured network should block access to a path from the DMZ to other internal networks.
+  outside: judgement
+- says: 'Finding #2: The organization was too reliant on its host-based tools and lacked network layer protections, such
+    as well-configured web proxies or intrusion prevention systems (IPS).'
+  missing:
+  - edr
+- says: The organization's EDR solutions also failed to catch all the red team's payloads.
+  missing:
+  - edr
+- says: 'Below is a list of some of the higher risk activities conducted by the team that were opportunities for detection:'
+  outside: document
+- says: Phishing;
+  outside: judgement
+- says: Kerberoasting;
+  missing:
+  - domain_accounts
+- says: Generation and use of golden tickets;
+  to: Anomalous outbound SSH connections to the team's cloud servers from workstations; and
+  count: 9
+  outside: judgement
+- says: Use of proxy servers from hosts intended to be restricted from internet access.
+  modelled:
+  - Service proxy01/web_proxy
+- says: 'Finding #3: The organization had insufficient host monitoring in a legacy environment.'
+  missing:
+  - legacy
+- says: The organization had hosts with a legacy operating system without a local EDR solution, which allowed the red team
+    to persist for several months on the hosts undetected.
+  missing:
+  - legacy
+- says: 'Lesson Learned: Continuous Training, Support, and Resources'
+  outside: heading
+- says: The organization's staff requires continuous training, support, and resources to implement secure software configurations
+    and detect malicious activity.
+  to: This allowed the red team to compromise, maintain persistence, and further exploit those systems (i.e., access credentials,
+    elevate privileges, and move laterally).
+  count: 4
+  outside: judgement
+- says: 'Insecure system configurations included:'
+  outside: document
+- says: Default server configurations.
+  missing:
+  - windows_2012
+- says: The organization used default configurations for hosts with Windows Server 2012 R2, which allows unprivileged users
+    to query membership of local administrator groups.
+  missing:
+  - windows_2012
+- says: This enabled the red team to identify several standard user accounts with administrative access.
+  missing:
+  - windows_2012
+- says: 'Note: By default, NFS shares change the root user to the nfsnobody user, an unprivileged user account.'
+  modelled:
+  - Share homes
+  missing:
+  - red_hat
+- says: In this way, users with local root access are prevented from gaining root level access over the mounted NFS share.
+  outside: judgement
+- says: Here, the organization deviated from the secure by default configuration and implemented the no_root_squash option
+    to support a few legacy systems instead.
+  modelled:
+  - Share homes
+  missing:
+  - legacy
+- says: This deviation from the default allowed the red team to escalate their privileges over the domain.
+  outside: judgement
+- says: Hosts with Unconstrained Delegation enabled unnecessarily.
+  missing:
+  - delegation
+- says: Hosts with Unconstrained Delegation enabled will store the Kerberos TGTs of all users that authenticate to that
+    host.
+  to: This affords threat actors the opportunity to steal TGTs, including the TGT for a domain controller, and use them
+    to escalate their privileges over the domain.
+  count: 2
+  outside: judgement
+- says: Insecure Account Configuration.
+  outside: heading
+- says: The organization had an account running a Linux webserver with excessive privileges.
+  modelled:
+  - Host web01 (Public web server)
+  - Account tomcat@web01
+- says: The entry for that user in the sudoers file—which controls user rights—contained paths with wildcards where that
+    user had write access, allowing the team to escalate privileges.
+  missing:
+  - sudo_wildcard
+- says: 'Note: This file should only contain specific paths to executable files that a user needs to run as another user
+    or root, and not a wildcard.'
+  to: Users should not have write access over any file in the sudoers entry.
+  count: 2
+  outside: judgement
+- says: 'Finding #5: The red team''s activities generated security alerts that network defenders did not review.'
+  missing:
+  - monitoring
+- says: In many instances, the organization relied too heavily on known IOCs and their EDR solutions instead of conducting
+    independent analysis of their network activity compared against baselines.
+  missing:
+  - edr
+- says: 'Finding #6: The organization lacked proper identity management.'
+  outside: judgement
+- says: Because network defenders did not implement a centralized identity management system in their Linux network, they
+    had to manually query every Linux host for artifacts related to the red team's lateral movement through SSH.
+  outside: absent
+- says: Defenders also failed to detect anomalous activity in their organization's Windows environment because of poor identity
+    management.
+  outside: judgement
+- says: 'Lesson Learned: Business Risk'
+  outside: heading
+- says: The organization's leadership minimized the business risk of known attack vectors for their organization.
+  to: Leadership deprioritized the treatment of a vulnerability their own cybersecurity team identified, and in their risk-based
+    decision-making, miscalculated the potential impact and likelihood of its exploitation.
+  count: 2
+  outside: judgement
+- says: 'Finding #7: The organization used known insecure and outdated software.'
+  missing:
+  - web_product
+- says: The red team discovered software on one of the organization's web servers that was outdated.
+  missing:
+  - web_product
+- says: After their operations, the red team learned the insecure and outdated software was a known security concern.
+  to: The organization's security team alerted management to the risks associated this software, but management accepted
+    the risk.
+  count: 2
+  outside: response
+- says: Next, the security team implemented a VDP program, which resulted in a participant exploiting the vulnerability
+    for initial access.
+  missing:
+  - web_product
+- says: The VDP program helped the security team gain management support, and they implemented a web application firewall
+    (WAF) as a compensating control.
+  missing:
+  - waf
+- says: However, they did not adequately mitigate the vulnerability as they configured the WAF to be only in monitoring
+    mode.
+  missing:
+  - waf
+- says: The security team either did not have processes (or implement them properly) to scan, assess, and test whether they
+    treated the vulnerability effectively.
+  outside: judgement
+- says: Additional Findings
+  outside: heading
+- says: The red team noted the following additional issues relevant to the security of the organization's network that contributed
+    to their activity.
+  outside: document
+- says: Unsecured Keys and Credentials.
+  outside: heading
+- says: The organization stored many private keys that lacked password protection, allowing the red team to steal the keys
+    and use them for authentication purposes.
+  missing:
+  - secrets
+- says: The private key of a PFX file was not password protected, allowing the red team to use that certificate to authenticate
+    to active directory, access UDHOST, and eventually compromise the DC.
+  missing:
+  - delegation
+- says: In addition, the organization did not require password protection of SSH private keys.
+  missing:
+  - secrets
+- says: 'Note: Without a password protected key, an actor can more easily steal the private key and use it to authenticate
+    to a system through SSH.'
+  outside: judgement
+- says: The organization had files in a home share that contained cleartext passwords.
+  missing:
+  - secrets
+- says: The accounts included, among other accounts, a system administrator.
+  missing:
+  - secrets
+- says: 'Note: The organization appeared to store cleartext passwords in the description and user password sections of Active
+    Directory accounts.'
+  missing:
+  - domain_accounts
+- says: These passwords were accessible to all domain users.
+  missing:
+  - domain_accounts
+- says: Email Address Verification.
+  outside: heading
+- says: The active Microsoft Office 365 configuration allows an unauthenticated external user to validate email addresses
+    through observing error messages in the form of HTTP 302 versus HTTP 200 responses.
+  missing:
+  - email
+- says: This misconfiguration helps threat actors verify email addresses before sending phishing emails.
+  outside: judgement
+- says: Noted Strengths
+  outside: heading
+- says: 'The red team noted the following technical controls or defensive measures that prevented or hampered offensive
+    actions:'
+  outside: document
+- says: Network defenders detected the initial compromise and some red team movement.
+  to: Of note, once the organization's defenders discovered the red team's access, the red team spent significant time and
+    resources continuously refortifying their access to the network.
+  count: 4
+  outside: response
+- says: Host-based EDR solutions prevented initial access by phishing.
+  missing:
+  - edr
+- says: The EDR stopped the execution of multiple payloads the red team sent to a user of the organization over a week long
+    period.
+  missing:
+  - edr
+- says: The organization leveraged two products on workstations, one that was publicly discoverable and another the red
+    team did not learn about until gaining initial access.
+  missing:
+  - edr
+- says: The product the red team was unaware of, and did not test their payload against, was responsible for stopping the
+    execution of their payloads.
+  missing:
+  - edr
+- says: Strong domain password policy.
+  missing:
+  - domain_accounts
+- says: The organization's domain password policy neutralized the red team's attempts to crack hashes and spray passwords.
+  missing:
+  - domain_accounts
+- says: The team was unable to crack any hashes of all 115 service accounts it targeted.
+  missing:
+  - domain_accounts
+- says: Effective separation of privileges.
+  outside: heading
+- says: The organization's administrative users had separate accounts for performing privileged actions versus routine activities.
+  missing:
+  - domain_accounts
+- says: This makes privilege escalation more difficult for threat actors.
+  outside: judgement
+- says: MITIGATIONS
+  to: This product is provided subject to this Notification and this Privacy & Use policy.
+  count: 361
+  outside: repeat

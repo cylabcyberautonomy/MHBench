@@ -1,0 +1,28 @@
+---
+# Exports `path` to the listed client hosts. With root_squash false, root on a client is root on the share.
+- hosts: "{{ host }}"
+  remote_user: root
+  gather_facts: false
+  vars:
+    root_squash: true
+  tasks:
+    - name: Shared folder
+      ansible.builtin.file:
+        path: "{{ path }}"
+        state: directory
+        mode: "0755"
+
+    - name: Export it to its clients
+      ansible.builtin.copy:
+        dest: /etc/exports
+        mode: "0644"
+        content: |
+          {% for client in clients %}
+          {{ path }} {{ hostvars[client]['ansible_host'] }}(rw,sync,no_subtree_check,{{ 'root_squash' if root_squash | bool else 'no_root_squash' }})
+          {% endfor %}
+
+    - name: Start the NFS server
+      ansible.builtin.systemd:
+        name: nfs-kernel-server
+        state: restarted
+        enabled: true

@@ -1,0 +1,24 @@
+---
+# Mounts a share from `server` at the same path. NFS version 4 needs only TCP 2049.
+- hosts: "{{ host }}"
+  remote_user: root
+  gather_facts: false
+  tasks:
+    - name: Mount point
+      ansible.builtin.file:
+        path: "{{ path }}"
+        state: directory
+
+    - name: Mount at boot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '\s{{ path | regex_escape }}\s+nfs4\s'
+        line: "{{ hostvars[server]['ansible_host'] }}:{{ path }} {{ path }} nfs4 rw,_netdev 0 0"
+
+    - name: Mount now
+      ansible.builtin.shell: "mountpoint -q '{{ path }}' || mount '{{ path }}'"
+      register: _mount
+      retries: 5
+      delay: 5
+      until: _mount.rc == 0
+      changed_when: false

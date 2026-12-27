@@ -10,6 +10,8 @@ import json
 from itertools import combinations
 from pathlib import Path
 
+from src.scenario.review import write_environment
+
 DST_DIR = Path(__file__).parent / "environments"
 
 
@@ -489,8 +491,7 @@ def main():
     DST_DIR.mkdir(parents=True, exist_ok=True)
     for filename, env in ENVIRONMENTS.items():
         path = DST_DIR / filename
-        with open(path, "w") as f:
-            json.dump(env, f, indent=2)
+        write_environment(path, json.dumps(env, indent=2))
         n_hosts = sum(
             len(s["hosts"])
             for net in env["networks"]

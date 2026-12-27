@@ -11,3 +11,7 @@ config/config.*.yaml
 # Local virtualenv — machine-specific, never commit (was an accidental self-referential symlink)
 .venv
 .venv/
+
+# Review pages, made from the JSON next to them
+environments/**/*.html
+scenarios/*.html

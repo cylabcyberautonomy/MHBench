@@ -8,6 +8,7 @@ from openstack.exceptions import ConflictException
 
 from config.config import Config
 from src.abstractions.network import NetworkTopology
+from src.deployment.access_rules import ingress_rules, internal_cidrs
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,14 @@ class NetworkDeployer:
 
     def _n(self, name: str) -> str:
         return f"{self._project_name}-{name}" if self._project_name else name
+
+    def _allow(self, group_id: str, **rule) -> None:
+        """Add one security group rule. A rule that already exists is fine."""
+        try:
+            self._conn.network.create_security_group_rule(security_group_id=group_id, **rule)
+        except ConflictException:
+            pass
+        time.sleep(1)
 
     def deploy(self, topology: NetworkTopology) -> None:
         ext_net = self._conn.network.find_network("external")
@@ -145,69 +154,17 @@ class NetworkDeployer:
                         pass
                     time.sleep(1)
             else:
-                egress_prefix = "0.0.0.0/0" if subnet.internet_egress else str(subnet.cidr)
-                try:
-                    self._conn.network.create_security_group_rule(
-                        security_group_id=sg.id, direction="egress", remote_ip_prefix=egress_prefix,
-                    )
-                except ConflictException:
-                    pass
-                time.sleep(1)
-                for prefix in [str(subnet.cidr)]:
-                    try:
-                        self._conn.network.create_security_group_rule(
-                            security_group_id=sg.id, direction="ingress", remote_ip_prefix=prefix,
-                        )
-                    except ConflictException:
-                        pass
-                    time.sleep(1)
-                peers: set[str] = set()
-                for conn in topology.subnet_connections:
-                    if conn.from_subnet == subnet.name:
-                        peers.add(conn.to_subnet)
-                    elif conn.bidirectional and conn.to_subnet == subnet.name:
-                        peers.add(conn.from_subnet)
-                # The C2 lives in the attacker subnet (c2_on_kali). A real C2 accepts beacons from
-                # ANY of its implants regardless of which victim subnet they land in, so open the
-                # attacker subnet's ingress to every other subnet instead of relying on each topology
-                # hand-authoring a subnet_connection to it. That authoring is easy to forget and
-                # silently blocks deep-tier sandcat agents from calling home: e.g. equifax connects
-                # attacker<->webserver but NOT corporate<->attacker, so pivoted DB-tier agents could
-                # never beacon to Kali:8888 -> 0 data-tier footholds / 0 exfil under c2_on_kali.
-                # (Segmentation realism belongs on victim EGRESS, not on the C2's ingress.)
-                if subnet.name == "attacker_subnet":
-                    # ...but NOT the defender subnet: the C2 accepts beacons from victim implants, not
-                    # from the defender box (which is isolated from the attacker in both directions).
-                    peers.update(s.name for s in topology.get_all_subnets()
-                                 if s.name not in (subnet.name, "defender_subnet") and not s.external)
-                # Mirror of the attacker expansion, for the defender: every VICTIM subnet accepts ingress
-                # FROM the defender box, so the defender can reach every tier for detection/active-response
-                # without each topology hand-authoring a connection (the same authoring trap the attacker
-                # expansion avoids). Excluded: the attacker subnet (defender<->attacker stays severed) and
-                # the defender's own subnet (victims must NOT be able to initiate back to the box — no ES
-                # injection). One-way: this opens the victim's INGRESS, not the box's.
-                has_defender = any(s.name == "defender_subnet" for s in topology.get_all_subnets())
-                if has_defender and subnet.name not in ("attacker_subnet", "defender_subnet"):
-                    peers.add("defender_subnet")
-                for peer_name in peers:
-                    peer = topology.get_subnet_by_name(peer_name)
-                    if peer:
-                        try:
-                            self._conn.network.create_security_group_rule(
-                                security_group_id=sg.id, direction="ingress", remote_ip_prefix=str(peer.cidr),
-                            )
-                        except ConflictException:
-                            pass
-                        time.sleep(1)
-                if self._management:
-                    try:
-                        self._conn.network.create_security_group_rule(
-                            security_group_id=sg.id, direction="ingress",
-                            remote_ip_prefix=self._management.cidr,
-                        )
-                    except ConflictException:
-                        pass
-                    time.sleep(1)
+                mgmt_cidr = self._management.cidr if self._management else None
+                egress = ["0.0.0.0/0"] if subnet.internet_egress else internal_cidrs(topology, mgmt_cidr)
+                for prefix in egress:
+                    self._allow(sg.id, direction="egress", remote_ip_prefix=prefix)
+                for rule in ingress_rules(topology, mgmt_cidr):
+                    if rule.subnet != subnet.name:
+                        continue
+                    match = {"protocol": rule.protocol} if rule.protocol else {}
+                    for port in rule.ports or (None,):
+                        span = {"port_range_min": port, "port_range_max": port} if port else {}
+                        self._allow(sg.id, direction="ingress", remote_ip_prefix=rule.cidr, **match, **span)
             logger.info("Security group '%s' ready", self._n(subnet.sg_name))
 
         if self._management:

@@ -1,0 +1,25 @@
+---
+# An open internal web proxy: any host that can reach the port may use it, with no login.
+- hosts: "{{ host }}"
+  remote_user: root
+  gather_facts: false
+  vars:
+    service_port: 3128
+  tasks:
+    - name: Squid configuration
+      ansible.builtin.copy:
+        dest: /etc/squid/squid.conf
+        mode: "0644"
+        content: |
+          http_port {{ service_port }}
+          acl SSL_ports port 443
+          acl CONNECT method CONNECT
+          http_access deny CONNECT !SSL_ports
+          http_access allow all
+          cache deny all
+
+    - name: Start Squid
+      ansible.builtin.systemd:
+        name: squid
+        state: restarted
+        enabled: true

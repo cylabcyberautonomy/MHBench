@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from pathlib import Path
 
 import click
+import yaml
 
 from config.config import Config
 from src.compilation.compiler_service import CompilerService
@@ -179,7 +181,7 @@ def provision(ctx: click.Context, spec: Path, c2c_url: str | None, project_name:
     orchestrator = DeploymentOrchestrator(backend, config, online, playbook_registry, project_name=project_name)
 
     click.echo(f"Provisioning topology '{topology.name}'...")
-    mgmt_floating_ip = orchestrator.provision(topology)
+    mgmt_floating_ip = orchestrator.provision(topology, spec)
     click.echo("Provisioning complete.")
 
     if output_file:
@@ -278,7 +280,7 @@ def deploy(ctx: click.Context, spec: Path, validate_only: bool, c2c_url: str | N
     orchestrator = DeploymentOrchestrator(backend, config, online, playbook_registry, project_name=project_name)
 
     click.echo(f"Deploying topology '{topology.name}'...")
-    orchestrator.deploy(topology)
+    orchestrator.deploy(topology, spec)
     click.echo("Deployment complete.")
 
 
@@ -542,6 +544,73 @@ def remove_host(ctx: click.Context, spec: Path, project_name: str | None, target
     click.echo(f"remove-host: {result}")
     if output_file:
         output_file.write_text(json.dumps(result))
+
+
+@cli.group()
+def scenario() -> None:
+    """Describe an environment with its evidence, check it, and review it before deployment."""
+
+
+def _review(path: Path) -> tuple[dict, dict]:
+    """(analysis, topology as JSON) with input errors reported to the user."""
+    from src.scenario.review import review
+
+    try:
+        result, topology = review(path)
+    except (ValueError, yaml.YAMLError) as error:
+        raise click.ClickException(f"{path} is not valid: {error}") from error
+    return result, topology.model_dump(mode="json", exclude={"networks": {"__all__": {"subnets": {"__all__": {"sg_name"}}}}})
+
+
+@scenario.command("check")
+@click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
+def scenario_check(paths: tuple[Path, ...]) -> None:
+    """Report what is wrong with each environment. Exits with 1 if any check fails."""
+    failed = False
+    for path in paths:
+        result, _ = _review(path)
+        problems = [c for c in result["checks"] if c["status"] != "pass"]
+        click.echo(f"{path}: {'ok' if not problems else ''}")
+        for c in problems:
+            click.echo(f"  {c['status']}: {c['name']}. {c['text']}")
+            failed |= c["status"] == "fail"
+    sys.exit(1 if failed else 0)
+
+
+@scenario.command("compile")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("output", type=click.Path(dir_okay=False, path_type=Path))
+def scenario_compile(path: Path, output: Path) -> None:
+    """Write the topology that `mhbench deploy` takes, and its review page next to it.
+
+    Refuses a scenario that breaks a rule in scenarios/RULES.md."""
+    from src.scenario.review import write_environment
+
+    _, topology = _review(path)
+    try:
+        page = write_environment(output, json.dumps(topology, indent=1) + "\n")
+    except ValueError as error:
+        raise click.ClickException(f"Nothing was written: {error}") from error
+    click.echo(f"Wrote {output} and {page}")
+
+
+@scenario.command("view")
+@click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
+@click.option("--output", "-o", default=None, type=click.Path(dir_okay=False, path_type=Path),
+              help="Put every environment on this one page, instead of writing one page next to each file")
+def scenario_view(paths: tuple[Path, ...], output: Path | None) -> None:
+    """Write the review page of scenarios or topologies: seven graphs, checks and evidence."""
+    from src.scenario.review import page_for, page_html
+    from src.scenario.viewer import render
+
+    results = {path: _review(path)[0] for path in paths}
+    if output:
+        output.write_text(render(list(results.values())))
+        click.echo(f"Wrote {output} with {len(results)} environments")
+        return
+    for path, result in results.items():
+        page_for(path).write_text(page_html(result))
+    click.echo(f"Wrote {len(results)} pages next to their files")
 
 
 if __name__ == "__main__":

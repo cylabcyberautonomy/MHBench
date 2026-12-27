@@ -64,3 +64,27 @@
   - install_filebeat_nostart
   disk_size_gb: 16
   location: src/compilation/images/sensor.qcow2
+- name: linux_services
+  parent: ubuntu_base
+  playbooks:
+  - bake_linux_services
+  disk_size_gb: null
+  location: src/compilation/images/linux_services.qcow2
+- name: linux_services_telemetry
+  parent: ubuntu_telemetry
+  playbooks:
+  - bake_linux_services
+  disk_size_gb: 16
+  location: src/compilation/images/linux_services_telemetry.qcow2
+- name: webserver_services
+  parent: webserver
+  playbooks:
+  - bake_linux_services
+  disk_size_gb: null
+  location: src/compilation/images/webserver_services.qcow2
+- name: webserver_services_telemetry
+  parent: webserver_telemetry
+  playbooks:
+  - bake_linux_services
+  disk_size_gb: 16
+  location: src/compilation/images/webserver_services_telemetry.qcow2

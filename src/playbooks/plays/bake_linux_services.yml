@@ -1,0 +1,18 @@
+---
+# Bakes NFS (server and client) and the Squid proxy into an image, all switched off. Victim networks cannot install
+# packages while they run, so a topology only switches on what a host's role needs: nfs_server, nfs_mount, web_proxy.
+- hosts: "{{ host }}"
+  remote_user: root
+  tasks:
+    - name: Install NFS and Squid
+      ansible.builtin.apt:
+        name: [nfs-kernel-server, nfs-common, squid]
+        state: present
+        update_cache: true
+
+    - name: Leave the servers off until a topology asks for them
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [nfs-kernel-server, squid]

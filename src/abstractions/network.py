@@ -2,15 +2,29 @@ from __future__ import annotations
 
 from ipaddress import IPv4Address, IPv4Network
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 
 class SubnetConnection(BaseModel):
+    """`from_subnet` may open connections to `to_subnet`, and the reverse when `bidirectional`. Without `protocol` and
+    `ports` every kind of traffic is allowed. `ports` alone means TCP. Enforced by src/deployment/access_rules.py."""
     from_subnet: str
     to_subnet: str
     protocol: str | None = None
     ports: list[int] | None = None
     bidirectional: bool = True
+
+    @model_validator(mode="after")
+    def _check_ports(self) -> SubnetConnection:
+        if self.ports is not None:
+            self.protocol = self.protocol or "tcp"
+            if self.protocol not in ("tcp", "udp"):
+                raise ValueError(f"{self.from_subnet} -> {self.to_subnet}: ports need protocol tcp or udp, "
+                                 f"not {self.protocol!r}")
+            if not self.ports or any(not 1 <= p <= 65535 for p in self.ports):
+                raise ValueError(f"{self.from_subnet} -> {self.to_subnet}: ports must list numbers from 1 to 65535; "
+                                 "leave ports out to allow every port")
+        return self
 
 
 class PlaybookRef(BaseModel):
@@ -69,6 +83,8 @@ class NetworkTopology(BaseModel):
     networks: list[Network] = Field(default_factory=list)
     subnet_connections: list[SubnetConnection] = Field(default_factory=list)
     playbooks: list[PlaybookRef] = Field(default_factory=list)
+    # The scenario that this topology was compiled from, for the review page. Deployment does not use it.
+    scenario: dict | None = None
 
     def get_all_hosts(self) -> list[Host]:
         return [h for net in self.networks for sub in net.subnets for h in sub.hosts]

@@ -211,3 +211,29 @@
   parent: kali_base
   playbooks:
   location: null
+
+- name: linux_services_running
+  parent: linux_services
+  playbooks:
+  location: null
+
+- name: linux_services_instrumented
+  parent: linux_services_telemetry
+  playbooks:
+  - start_sysflow
+  - start_defender_services
+  - install_auditd_offline
+  location: null
+
+- name: webserver_services_running
+  parent: webserver_services
+  playbooks:
+  location: null
+
+- name: webserver_services_instrumented
+  parent: webserver_services_telemetry
+  playbooks:
+  - start_sysflow
+  - start_defender_services
+  - install_auditd_offline
+  location: null

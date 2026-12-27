@@ -14,6 +14,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repository, for `src`
+from src.scenario.review import write_environment
+
 SRC_DIR = Path(__file__).parent.parent / "MHBench/src/environments/generated"
 DST_DIR = Path(__file__).parent / "environments/generated"
 
@@ -276,8 +279,7 @@ def main():
         v3 = translate(topology)
 
         dst_path = DST_DIR / src_path.name
-        with open(dst_path, "w") as f:
-            json.dump(v3, f, indent=2)
+        write_environment(dst_path, json.dumps(v3, indent=2))
         print(f"→ {dst_path.relative_to(Path(__file__).parent)}")
 
     print(f"\nDone. {len(src_files)} environment(s) written to {DST_DIR}")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from config.config import Config
 from src.abstractions.network import NetworkTopology
@@ -8,6 +9,7 @@ from src.deployment.ansible_runner import AnsibleRunner
 from src.deployment.backends.base import CloudBackend
 from src.deployment.online_registry_service import OnlineRegistryService
 from src.playbooks.playbook_registry_service import PlaybookRegistryService
+from src.scenario.review import write_page
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +33,11 @@ class DeploymentOrchestrator:
     def _ansible(self) -> AnsibleRunner:
         return AnsibleRunner(self._config, self._online, self._playbook_registry, self._backend, self._project_name)
 
-    def provision(self, topology: NetworkTopology) -> str | None:
+    def provision(self, topology: NetworkTopology, spec: Path) -> str | None:
+        """Build the network and its hosts. The review page of `spec` is written first, so that every environment
+        that exists has one. If that fails, nothing is built."""
+        page = write_page(spec, self._config.management.cidr if self._config.management else "10.0.1.0/24")
+        logger.info("Review page: %s", page)
         logger.info("Provisioning topology: %s", topology.name)
         self._backend.provision_network(topology)
         mgmt_floating_ip = self._backend.provision_hosts(topology)
@@ -62,9 +68,9 @@ class DeploymentOrchestrator:
         self._ansible().rotate_logs(topology, mgmt_floating_ip)
         logger.info("Log rotation complete: %s", topology.name)
 
-    def deploy(self, topology: NetworkTopology) -> None:
+    def deploy(self, topology: NetworkTopology, spec: Path) -> None:
         logger.info("Deploying topology: %s", topology.name)
-        mgmt_floating_ip = self.provision(topology)
+        mgmt_floating_ip = self.provision(topology, spec)
         self.configure(topology, mgmt_floating_ip)
         logger.info("Deployment complete: %s", topology.name)
 
