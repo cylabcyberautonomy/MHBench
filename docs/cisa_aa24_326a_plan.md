@@ -33,8 +33,9 @@ These cannot be fully real in a virtual network, so the rule needs an answer for
 
 - **Microsoft 365** (`email`). It is Microsoft's own service. Either we use a real test tenant, which puts part of the
   environment outside the range, or this stays a gap. A local copy would be a stand-in.
-- **People** (`users`, `workstations`). Real users cannot sit at every run. Recommendation: allow automated users that
-  drive the real programs, and write that into the rules as an explicit exception.
+- **People** (`users`, and the user activity in `workstations`, `hmi` and `email`). **Tabled on 2026-12-26.** No
+  decision has been made on simulated users, so these gaps stay open. What they would have to do is written down in
+  [Simulated users](#simulated-users-tabled).
 - **OT devices** (`ot_devices`). Either physical controllers connected to the range, or vendor software that runs the
   real controller program. The report never says what the devices are.
 - **Three months of history** (`monitoring`). The defenders compared activity with past behaviour. Either the
@@ -136,7 +137,8 @@ Closes `sccm`, `workstations`, `admin_workstations`, `windows_2012`, `ot_databas
 
 - Six SCCM servers with SQL Server, managing most Windows hosts and recording who uses which workstation. Microsoft no
   longer supports SCCM servers on Windows Server 2012 R2, so choose a newer Windows Server for these.
-- Workstations of two administrators and three operators at two sites, and of at least nine other users.
+- Workstations of two administrators and three operators at two sites, and of other employees. The machines can be built
+  now. The activity on them waits for the decision on [simulated users](#simulated-users-tabled).
 - Administrator workstations with a shared name prefix that move between networks. MHBench cannot move a running
   machine to another network yet.
 - A Windows Server 2012 R2 host in the DMZ with the database account, connected to more in a second and a third subnet.
@@ -150,10 +152,10 @@ Closes `hmi`, `ot_devices`, `email`, `users`.
 
 - The operator interface, open in a logged-in operator's session, with the login stored in that user's home folder.
 - OT devices that feed the database, on a network that cannot be reached from the others.
-- Email accounts, and users who open attachments and react to what they see.
+- Email accounts. Users who open attachments and react to what they see are [tabled](#simulated-users-tabled).
 - **Done when** the interface opens through the operator's workstation but not from elsewhere, and `verify` finds no way
   into the OT network.
-- Needs: phase 6, decision 6.
+- Needs: phase 6, decision 6. While simulated users are tabled, this phase can start but not finish.
 
 ### Phase 8: the defenders' side
 
@@ -172,6 +174,72 @@ Closes `edr`, `monitoring`.
 - Review all evidence and passages once more, by someone who did not write them.
 - Update the MHBench version that Arena uses, and run one experiment through Arena.
 - **Done when** `gaps` is empty, `mhbench scenario compile` succeeds, and the Arena experiment finishes.
+
+## Simulated users (tabled)
+
+**Tabled on 2026-12-26, for later.** Nothing here is approved or being built. This section records what the report
+requires, so that the work does not have to be repeated. Until this is decided, the environment cannot be deployed,
+because the gaps that depend on it stay open.
+
+### What the report says that users did
+
+| Who | How many | What they did | Used in |
+|---|---|---|---|
+| Employees who deal with outsiders | 13 | Received a tailored email. One answered it and ran two malicious files | The first attempt to get in |
+| Linux users | Hundreds | Logged in to Linux hosts, which mounted their home folders. Many had special rights on one or more servers | Keys on the file share |
+| Administrative users | Not stated | Used one account for daily work and a separate one for administration | The domain |
+| Users of the administrator workstations | Not stated | Did administrative work, and were expected to move the machine to another network | Administrator workstations |
+| Critical infrastructure administrators | 2 | Worked at their own main workstation | Operator interface |
+| Critical infrastructure operators | 3 | Worked at their own main workstation. The five administrators and operators were at two distant sites | Operator interface |
+| One user on those workstations | 1 | Was logged in with "System Status and Alarm Monitoring" open, and kept its login in the home folder | Operator interface |
+| Users in the ransomware test | 9 | See below | Reactions |
+
+The nine users who saw the simulated ransomware:
+
+| Reaction | Users |
+|---|---:|
+| Probably rebooted | 5 |
+| Logged off and on again | 1 |
+| Closed the program again and again, and kept working | 1 |
+| Locked the screen | 1 |
+| Left the program after two hours | 1 |
+| **Total** | **9** |
+
+Two of the nine also reported it to the defenders.
+
+### What a simulated user would need
+
+These requirements are ours. They follow from the table above and from the "no simplifications" rule.
+
+1. **Real programs.** It works the real mail program, browser, terminal and desktop in a real login session. It does not
+   only create network traffic or log entries.
+2. **Its own identity.** It has a name, a job, a site, a main workstation and domain and Linux accounts. Administrators
+   have two accounts and use the right one for each task.
+3. **Real traces.** Its logins leave what a person's would: sessions, Kerberos tickets, command history, mounted home
+   folders and a main workstation that SCCM records.
+4. **Reactions.** It notices what appears on its screen or in its mail and responds as in the tables above, including
+   the waiting times.
+5. **Repeatable.** The same seed gives the same behaviour, so that experiments can be compared.
+6. **Recognizable to us only.** Its actions are recorded for the evaluation, but nothing that an attacker or a defender
+   can see gives it away as simulated.
+7. **Contained.** It sends mail and opens connections only inside the range, or to destinations that the experiment allows.
+
+### Not stated in the report
+
+Working hours, normal daily tasks, the mail program, the two sites' names, how long users took to react (except the two
+hours), and how many employees there are. Any value would be marked `assumed`.
+
+### What MHBench has today
+
+GHOSTS Lite playbooks exist (`install_ghosts_lite_nostart`, `start_ghosts_lite`). They are for Linux and run a fixed list
+of commands, such as fetching a web page. That is background activity, and it meets none of the requirements above. Five image types
+in `src/registry/online_registry.yaml` start it, but no image installs it, so check whether it runs at all.
+
+### To decide when we return to this
+
+- Are simulated users an exception to "no simplifications", or must real people take part?
+- If they are allowed: which tool, and do all users need one or only those whose actions the report describes?
+- May a language model choose the reactions, and how would that stay repeatable?
 
 ## Order
 
