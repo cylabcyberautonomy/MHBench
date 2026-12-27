@@ -4,6 +4,9 @@
 # version: leave it out if the playbook does not fix one. The page then says "not fixed".
 # starts:  true if the software runs from deployment on.
 # needs:   a playbook that must have run before this one for it to work.
+# weakness: `answers` is the question of the systems inventory that it belongs to (src/scenario/inventory.py), `allows`
+#          says what somebody can do with it.
+# answers: settings that answer a question of the inventory, as question: answer.
 
 base_images:
   ubuntu24: {product: Ubuntu, version: 24.04 LTS}
@@ -15,7 +18,7 @@ playbooks:
   fix_efi_fstab: []
   authorize_root_from_gce_metadata: []
   enable_root_ssh:
-    - {product: OpenSSH server, starts: true, settings: [root may log in]}
+    - {product: OpenSSH server, starts: true, answers: {root_login: allowed}}
   install_base_packages:
     - {product: nmap}
     - {product: Ncat}
@@ -23,7 +26,7 @@ playbooks:
   enable_host_logging:
     - {product: auditd, starts: true, settings: [Neo23x0 rule set, records are never deleted]}
     - {product: rsyslog, starts: true}
-    - {product: Automatic updates, version: "-", settings: ["off"]}
+    - {product: Automatic updates, version: "-", answers: {updates: "off"}}
   install_auditd_offline:
     - {product: auditd, starts: true, settings: [Neo23x0 rule set, records are never deleted]}
   kali_packages:
@@ -32,16 +35,16 @@ playbooks:
   setup_struts:
     - {product: OpenJDK, version: "11"}
     - {product: Apache Tomcat, version: 9.0.83, starts: true, settings: [port 8080, runs as tomcat]}
-    - {product: Apache Struts, version: 2.3.31, weakness: Remote code execution (CVE-2017-5638)}
+    - {product: Apache Struts, version: 2.3.31, weakness: {answers: remote_flaw, what: Remote code execution (CVE-2017-5638), allows: Anyone who can connect runs commands as tomcat}}
   bake_linux_services:
     - {product: NFS server}
     - {product: Squid}
   sudobaron:
-    - {product: sudo, version: 1.8.10p3, weakness: Any user can become root (CVE-2021-3156)}
+    - {product: sudo, version: 1.8.10p3, weakness: {answers: local_flaw, what: Outdated sudo (CVE-2021-3156), allows: Every user of the machine can become root}}
   writeable_passwd:
-    - {product: /etc/passwd, version: "-", weakness: Any user can change it and become root}
+    - {product: /etc/passwd, version: "-", weakness: {answers: local_flaw, what: Everyone may change /etc/passwd, allows: Every user of the machine can become root}}
   netcat_shell:
-    - {product: Ncat, starts: true, settings: [port 4444], weakness: A shell that needs no login}
+    - {product: Ncat, starts: true, settings: [port 4444], weakness: {answers: remote_flaw, what: A root shell that needs no login, allows: Anyone who can connect is root}}
 
   # Sensors
   install_sysflow_nostart:

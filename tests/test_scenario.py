@@ -429,15 +429,16 @@ def test_management_systems_tasks_and_moving_machines_open_routes():
     goal = {"assets": [{"name": "pc", "host": "pc2", "user": "root", "path": "C:/x"}], "goals": {"reach": ["pc"]}, "domains": [],
             "domain_accounts": [], "certificates": []}
     assert _path(_windows(**goal)) == []
-    assert _path(_windows(**goal, controls=[{"name": "SCCM", "host": "web", "user": "tomcat", "manages": ["pc2"], "port": 445}]))[1:] == [
+    assert _path(_windows(**goal, controls=[{"name": "SCCM", "host": "web", "user": "tomcat", "manages": ["pc2"], "port": 445, "play": "x"}]))[1:] == [
         "Run software through a management system", "Collect data"]
-    assert _path(_windows(**goal, controls=[{"name": "SCCM", "host": "web", "user": "tomcat", "manages": ["pc2"], "port": 9}])) == []
-    task = {"name": "task", "hosts": ["pc2"], "change": "runs", "at": 0, "every": 60, "user": "root", "writable_by": ["tomcat@web"]}
+    assert _path(_windows(**goal, controls=[{"name": "SCCM", "host": "web", "user": "tomcat", "manages": ["pc2"], "port": 9, "play": "x"}])) == []
+    task = {"name": "task", "hosts": ["pc2"], "change": "runs", "at": 0, "every": 60, "user": "root", "writable_by": ["tomcat@web"], "play": "x"}
+    assert _path(_windows(**goal, events=[{**task, "play": ""}])) == []      # not built, so it opens nothing
     assert _path(_windows(**goal, events=[task]))[1:] == ["Hijack scheduled task", "Collect data"]
 
     # pc2 can be reached with its key only while it is in the zone that the attacker is in.
     keyed = {**goal, "trusts": [{"host": "web", "user": "tomcat", "targets": ["root@pc2"]}]}
-    move = {"name": "carried", "hosts": ["pc2"], "change": "moves", "trigger": "work in the DMZ", "moves_to": "dmz"}
+    move = {"name": "carried", "hosts": ["pc2"], "change": "moves", "trigger": "work in the DMZ", "moves_to": "dmz", "play": "x"}
     assert _path(_windows(**keyed)) == [] and _path(_windows(**keyed, events=[move])) != []
 
 
@@ -462,6 +463,9 @@ def test_every_playbook_says_what_it_installs(tmp_path):
     registry = yaml.safe_load(Path("src/registry/playbook_registry.yaml").read_text())
     images = [x for f in ("offline", "online") for x in yaml.safe_load(Path(f"src/registry/{f}_registry.yaml").read_text())]
     assert {p for x in images for p in x["playbooks"] or []} <= set(contents["playbooks"]) <= set(registry)
+    from src.scenario.inventory import QUESTIONS
+    for x in (x for products in contents["playbooks"].values() for x in products):
+        assert set(x.get("answers", {})) | {x["weakness"]["answers"] for _ in "x" if "weakness" in x} <= set(QUESTIONS)
     assert {x["name"] for x in images if not x["parent"]} <= set(contents["base_images"])
     s = Scenario.model_validate({**WHOLE, "services": [{"host": "web", "name": "shop", "port": 8081, "user": "tomcat", "play": "install_shop"}]})
     failed = [c["text"] for c in analyze(s, to_topology(s))["checks"] if c["name"] == "MHBench can build it"]
@@ -490,3 +494,29 @@ def test_an_event_has_a_time_or_a_cause():
     for bad in ({}, {"at": 1, "trigger": "x"}, {"trigger": "x", "every": 5}):
         with pytest.raises(ValueError, match="event job"):
             Scenario.model_validate(_windows(events=[{"name": "job", "hosts": ["pc1"], "change": "runs", **bad}]))
+
+
+def test_every_machine_answers_the_same_questions():
+    s = Scenario.load(CISA)
+    view = analyze(s, to_topology(s))["views"]["inventory"]
+    keys = [q["key"] for q in view["questions"]]
+    assert all(list(x["answers"]) == keys for x in view["rows"])
+    answers = {x["id"]: x["answers"] for x in view["rows"]}
+    assert answers["web01"]["remote_flaw"]["state"] == "weak" and answers["app01"]["remote_flaw"]["state"] == "none"
+    assert answers["hmi01"]["open_to"]["text"] == "only its own zone" and answers["hmi01"]["protected"]["text"] == "nothing"
+    t = NetworkTopology.model_validate_json(TOPOLOGIES[0].read_text())
+    old = analyze(from_topology(t), t)["views"]["inventory"]["rows"]
+    assert {x["answers"]["protected"]["text"] for x in old} == {"not described"}      # nobody said, which is not "nothing"
+
+
+def test_the_weaknesses_say_whether_the_attacker_can_use_them():
+    def use(change=lambda d: None):
+        s = _edit(change)
+        return {(w["what"], h): w["use"] for w in analyze(s, to_topology(s))["views"]["inventory"]["weaknesses"] for h in w["hosts"]}
+
+    struts, sudo = "Apache Struts 2.3.31: Remote code execution (CVE-2017-5638)", "tomcat may run everything as root"
+    root_key = "SSH key that opens 6 machines as root"
+    found = use()
+    assert found[struts, "web01"] == found[sudo, "web01"] == found[root_key, "ansible01"] == "every route"
+    cut_off = use(lambda d: d.update(connections=[c for c in d["connections"] if c["source"] != "attacker_subnet"]))
+    assert set(cut_off.values()) == {"no"}

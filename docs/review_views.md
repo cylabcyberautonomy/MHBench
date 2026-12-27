@@ -31,11 +31,19 @@ access_rules.py (firewall) ┘
 | Functional dependencies | `services` and their `needs` | Firewall rules |
 | Assets and information | `assets`, `flows`, `trusts` | Attack graph |
 | Telemetry and protection | `hosts` (with `sensors`), `protections` | Attack graph |
-| Systems inventory | `hosts`, `accounts`, `shares`, `domains`, `controls`, `protections` | Images and playbooks |
+| Systems inventory | `hosts`, `accounts`, `trusts`, `shares`, `assets`, `domains`, `certificates`, `controls`, `protections` | Images and playbooks, firewall rules, attack graph |
 | Behaviour over time | `events` | Images and playbooks, for what runs from the start |
 
 Older topologies in `environments/` have no scenario. Their views are read back from the topology, so they have no roles,
 business services, protections or events.
+
+## The systems inventory
+
+Every machine answers the same questions, in five areas: exposure, access, privileges, information and protection. The
+questions are in `QUESTIONS` in `src/scenario/inventory.py`. An answer that no file gives reads "not known", never "no".
+
+An answer that is a weakness is also in the table of weaknesses, which says what it allows and whether the attacker can
+use it: on every route to every goal, on a short route, in some other way, or not at all.
 
 ## How a part is written
 
@@ -53,7 +61,7 @@ protections:
 - `mode: block` removes the covered steps on those hosts from the attack graph. `monitor` only lists the protection as
   a reporter in the telemetry view.
 - An event has a time, `at` (minutes from the start of the attack), or a cause, `trigger`.
-- The attack graph also uses parts that are not built yet and marks them, because it shows the environment as described.
+- Parts that are not built yet are shown as such, but they do not open or block a route in the attack graph.
 - Machines and nodes that play the same part are drawn as one box, which opens.
 
 ## Limits

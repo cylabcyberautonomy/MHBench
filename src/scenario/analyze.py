@@ -12,7 +12,7 @@ from os.path import commonprefix
 from src.abstractions.network import NetworkTopology
 from src.deployment.access_rules import DEFENDER_SUBNET, INTERNET, MANAGEMENT, IngressRule, ingress_rules
 from src.scenario.compile import with_image_contents
-from src.scenario.inventory import software, undescribed
+from src.scenario.inventory import QUESTIONS, software, undescribed
 from src.scenario.model import Built, Scenario, Technique
 
 RELAY = "Use host as a relay"
@@ -39,11 +39,11 @@ class Attack:
 
     def __init__(self, s: Scenario, rules: list[IngressRule]):
         self.s, self.rules = s, rules
-        self.zones = {h.name: [h.zone, *dict.fromkeys(e.moves_to for e in s.events if h.name in e.hosts and e.moves_to)]
+        self.zones = {h.name: [h.zone, *dict.fromkeys(e.moves_to for e in s.events if e.play and h.name in e.hosts and e.moves_to)]
                       for h in s.hosts}                # a machine that moves is in each of its zones at some time
         self.label: dict[str, str] = {}
         self.start = [self._f(f"shell:{h.name}:root", f"root on {h.name}") for h in s.hosts if h.image == "kali"]
-        stopped = {(host, t) for p in s.protections if p.mode == "block" for host in p.hosts for t in p.covers}
+        stopped = {(host, t) for p in s.protections if p.mode == "block" and p.play for host in p.hosts for t in p.covers}
         self.actions = [a for a in dict.fromkeys(self._actions()) if (a.at, a.technique) not in stopped]
         self.depth = self.derive()
 
@@ -122,18 +122,19 @@ class Attack:
         yield from self._domains()
 
     def _managed(self):
-        """Control through software that acts on other hosts, and through scheduled tasks."""
+        """Control through software that acts on other hosts, and through scheduled tasks. Parts that no playbook builds
+        give the attacker nothing, here and in _domains: the graph shows what works in what gets deployed."""
         s = self.s
-        for c in s.controls:
+        for c in (c for c in s.controls if c.play):
             for target in c.manages:
                 if _can_connect(s, self.rules, c.host, target, c.port):
                     for user in dict.fromkeys((c.user, "root")):
                         yield Action("Run software through a management system", (self._shell(c.host, user),),
-                                     self._shell(target, "root"), f"{c.name} manages {target}{_unbuilt(c)}", "process", target)
-        for e in s.events:
+                                     self._shell(target, "root"), f"{c.name} manages {target}", "process", target)
+        for e in (e for e in s.events if e.play):
             for host in e.hosts:
                 for who in e.writable_by:
-                    gives, detail = self._shell(host, e.user), f"Replace what the task {e.name} runs{_unbuilt(e)}"
+                    gives, detail = self._shell(host, e.user), f"Replace what the task {e.name} runs"
                     if "@" in who:
                         user, at = who.split("@")
                         yield Action("Hijack scheduled task", (self._shell(at, user),), gives, detail, "process", host)
@@ -149,25 +150,25 @@ class Attack:
         s = self.s
         by_id = {a.id: a for a in s.domain_accounts}
         homes = {(a.host, a.user): a.share for a in s.accounts if a.share}
-        domain = {d.name: d for d in s.domains}
+        domain = {d.name: d for d in s.domains if d.play}
 
         def controllers(name: str, port: int) -> list[str]:
             return list(dict.fromkeys(net for c in domain[name].controllers for net in self._sources(c, port)))
 
-        for c in s.certificates:
+        for c in (c for c in s.certificates if c.play and by_id[c.account].domain in domain):
             file = self._f(f"cert:{c.name}", f"Certificate {c.name}")
             holders = [(self._shell(c.host, u), c.host) for u in dict.fromkeys((c.user, "root"))]
             if (c.host, c.user) in homes:
                 share = homes[c.host, c.user]
                 holders.append((self._f(f"share:{share}", f"All files on {share}"), ""))
             for holder, at in holders:
-                yield Action("Take certificate", (holder,), file, c.path + _unbuilt(c), "file", at)
+                yield Action("Take certificate", (holder,), file, c.path, "file", at)
             name = by_id[c.account].domain
             for net in controllers(name, 88):
                 yield Action("Log in with certificate", (file, net), self._as(c.account), f"The domain {name} accepts it",
                              "login", domain[name].controllers[0])
         for a in s.domain_accounts:
-            if a.kind == "group":
+            if a.kind == "group" or a.domain not in domain:
                 continue
             d = domain[a.domain]
             for host in a.logged_in:
@@ -190,7 +191,7 @@ class Attack:
                 for net in controllers(d.name, 445):
                     yield Action("Copy domain credentials", (self._as(a.id), net), f"domain:{d.name}",
                                  f"{a.id} controls the domain", "network", d.controllers[0])
-        for d in s.domains:
+        for d in domain.values():
             everything = self._f(f"domain:{d.name}", f"All credentials of {d.name}")
             for c in d.controllers:
                 yield Action("Copy domain credentials", (self._shell(c, "root"),), everything, "The controller stores them",
@@ -370,11 +371,12 @@ def analyze(scenario: Scenario, topology: NetworkTopology, management_cidr: str 
     attack = Attack(s, rules)
     goals = [f"asset:{a}" for a in s.goals.reach]
     steps = {g: attack.path(g) for g in goals if g in attack.depth}
+    everywhere = set.intersection(*(set(attack.required(g)) for g in steps)) if steps else set()
     views = {
         "reachability": _reachability(s, rules, attack), "routing": _routing(s, rules, management_cidr),
-        "identity": _identity(s), "attack": _attack(attack, goals, steps), "functional": _functional(s, rules),
+        "identity": _identity(s), "attack": _attack(attack, goals, steps, everywhere), "functional": _functional(s, rules),
         "information": _information(s, attack), "telemetry": _telemetry(s, attack, steps),
-        "inventory": _inventory(scenario, topology), "time": _time(s, topology),
+        "inventory": _inventory(s, topology, rules, attack, steps, everywhere), "time": _time(s, topology),
     }
     if differences:
         # Say so first: the other results describe the scenario, not all of what this file deploys.
@@ -597,10 +599,8 @@ def _identity_of_domains(s: Scenario, nodes: list[dict], edges: list[dict]) -> N
         edges += [edge(id, full(h), "runs software on", "power", basis=c.basis, report_says=c.passage) for h in c.manages]
 
 
-def _attack(attack: Attack, goals: list[str], steps: dict[str, list[Action]]) -> dict:
+def _attack(attack: Attack, goals: list[str], steps: dict[str, list[Action]], everywhere: set[Action]) -> dict:
     on_path = {a for p in steps.values() for a in p}
-    required = {g: attack.required(g) for g in steps}
-    everywhere = set.intersection(*(set(r) for r in required.values())) if required else set()
     on_the_way = [a for a in attack.actions if a.technique == RELAY
                   and attack.depth.get(a.needs[0], -2) + 1 == attack.depth.get(a.gives, -1)]
     everything = group_alike(*_draw(attack, attack.useful(goals), on_the_way, attack.depth, on_path, everywhere))
@@ -808,29 +808,151 @@ def _telemetry(s: Scenario, attack: Attack, steps) -> dict:
     return {"nodes": nodes, "edges": edges, "coverage": coverage, "stopped": stopped, "unprotected": bare}
 
 
-def _inventory(s: Scenario, topology: NetworkTopology) -> dict:
-    """What runs on each host and how it is set up. `s` is the scenario without the parts that images add."""
-    found, label, rows = software(topology), _zone_label(s), []
-    for h in s.hosts:
+def _inventory(s: Scenario, topology: NetworkTopology, rules, attack: Attack, steps, everywhere: set[Action]) -> dict:
+    """The answers of every machine to the same questions, and the weaknesses that follow from them.
+
+    `text` is the short answer for the table and `items` explain it. An answer has a state: weak (a weakness), note (worth knowing), good, none (nothing there) or unknown."""
+    label, found = _zone_label(s), software(topology)
+    on_path = {a for p in steps.values() for a in p}
+    attackers = {h.zone for h in s.hosts if h.image == "kali"}
+    weaknesses: dict[tuple, dict] = {}
+
+    def usable(fits) -> str:
+        actions = [a for a in attack.actions if fits(a)]
+        if any(a in everywhere for a in actions):
+            return "every route"
+        if any(a in on_path for a in actions):
+            return "short route"
+        return "yes" if any(all(n in attack.depth for n in a.needs) for a in actions) else "no"
+
+    def count(n: int, what: str) -> str:
+        return f"{n} {what}" + ("" if n == 1 else "s")
+
+    rows = []
+    for h in (h for h in s.hosts if h.image != "kali"):
         system, products = found[h.name]
-        about = [("Service", v, f"port {v.port}, runs as {v.user}") for v in s.services if v.host == h.name and v.kind == "app"]
-        about += [("Management system", c, f"manages {len(c.manages)} hosts") for c in s.controls if c.host == h.name]
-        about += [("Protection", p, {"block": "blocks", "monitor": "only reports", "off": "switched off"}[p.mode]
-                   + (f". {p.limits}" if p.limits else "")) for p in s.protections if h.name in p.hosts]
-        about += [("Domain controller" if h.name in d.controllers else "Domain member", d, "") for d in s.domains
-                  if h.name in (*d.controllers, *d.members)]
-        settings = [{"text": f"{a.user} may run every command as root without a password", "weak": True, **_evidence(a)}
-                    for a in s.accounts if a.host == h.name and a.sudo == "all_nopasswd"]
-        settings += [{"text": f"{x.name}: root on a client is root on the share (no_root_squash)", "weak": True, **_evidence(x)}
-                     for x in s.shares if x.server == h.name and not x.root_squash]
-        settings += [{"text": f"Unconstrained delegation in {d.name}", "weak": True, **_evidence(d)} for d in s.domains
-                     if h.name in d.unconstrained_delegation]
+        answers = {key: {"state": "none", "text": "no", "items": []} for key in QUESTIONS}
+
+        def answer(key: str, state: str, text: str, items=()) -> None:
+            answers[key] = {"state": state, "text": text, "items": [{"text": t, **(_evidence(x) if x else {})} for t, x in items]}
+
+        def weak(key: str, short: str, what: str, allows: str, fits, x=None, here: str = "") -> None:
+            """Record a weakness of this machine, and list it with the machines that have the same one. `here` is what
+            to say about this machine alone."""
+            if answers[key]["state"] != "weak":
+                answer(key, "weak", short)
+            else:
+                answers[key]["text"] += ", " + short
+            answers[key]["items"].append({"text": here or f"{what}. {allows}", **(_evidence(x) if x else {})})
+            proof = _evidence(x) if x else {"basis": "", "passage": "", "note": ""}
+            entry = weaknesses.setdefault((key, what, allows, usable(fits), *proof.values()), {
+                "area": QUESTIONS[key][0], "what": what, "allows": allows, "use": usable(fits), "hosts": [], **proof})
+            entry["hosts"].append(h.name)
+
+        def at(*techniques):
+            return lambda a, host=h.name: a.at == host and a.technique in techniques
+
+        # Exposure
+        ports = defaultdict(list)
+        for v in s.services:
+            if v.host == h.name:
+                for z in s.zones:
+                    if z.name != h.zone and zone_can_connect(rules, z.name, h.zone, v.port):
+                        ports[z.name].append(f"{v.name} ({v.port})")
+        if ports:
+            direct = attackers & set(ports)
+            answer("open_to", "note" if direct else "none", count(len(ports), "zone") + (", with attacker" if direct else ""),
+                   [(f"{label[z]}: {', '.join(names)}", None) for z, names in ports.items()])
+        else:
+            answer("open_to", "good", "only its own zone")
+        for p in products:
+            if p["weakness"] and p["weakness"]["answers"] in ("remote_flaw", "local_flaw"):
+                w, name = p["weakness"], p["product"] + (f" {p['version']}" if p["version"] not in ("", "-") else "")
+                remote = w["answers"] == "remote_flaw"
+                weak(w["answers"], p["product"], w["what"] if p["version"] == "-" or not p["version"] else f"{name}: {w['what']}", w["allows"],
+                     at("Exploit service" if remote else "Escalate to root"))
+        # Access
+        set_to = {k: v for p in products for k, v in p["answers"].items()}
+        if set_to.get("root_login") == "allowed":
+            answer("root_login", "none", "with a key", [("Yes, with a key. MHBench needs this to set machines up", None)])
+        elif h.windows or not products:
+            answer("root_login", "unknown", "not known")
+        opened = [t for t in s.trusts if any(x.endswith(f"@{h.name}") for x in t.targets)]
+        if opened:
+            answer("keys_in", "note", count(len(opened), "key"),
+                   [(f"The key of {t.user}@{t.host} logs in as "
+                     + ", ".join(x.split("@")[0] for x in t.targets if x.endswith(f"@{h.name}")), t) for t in opened])
+        # Privileges
+        for a in s.accounts:
+            if a.host == h.name and a.sudo == "all_nopasswd":
+                weak("root_free", a.user, f"{a.user} may run everything as root", "Whoever has this account is root",
+                     lambda a_, user=a.user, host=h.name: a_.at == host and a_.technique == "Abuse sudo rights"
+                     and a_.needs[0] == f"shell:{host}:{user}", a)
+        managers = [(f"{c.name} on {c.host} can run software here{_unbuilt(c)}", c) for c in s.controls if h.name in c.manages]
+        managers += [(f"Administrators of the domain {d.name}{_unbuilt(d)}", d) for d in s.domains if h.name in (*d.controllers, *d.members)]
+        if managers:
+            names = [c.name for c in s.controls if h.name in c.manages] + [d.name for d in s.domains if h.name in (*d.controllers, *d.members)]
+            answer("controlled", "note", ", ".join(names), managers)
+        for d in s.domains:
+            if h.name in d.unconstrained_delegation and h.name not in d.controllers:
+                weak("keys_out", "tickets", "Keeps the tickets of whoever connects (unconstrained delegation)",
+                     "Root here can act as a domain controller that connects", at("Capture controller ticket"), d)
+        # Information
+        for t in s.trusts:
+            if t.host == h.name:
+                strong = any(x.startswith("root@") for x in t.targets)
+                n = len({x.split("@")[1] for x in t.targets})
+                machines = f"{n} machine" + ("s" if n > 1 else "")
+                weak("keys_out", f"{machines}" + (", as root" if strong else ""), f"SSH key that opens {machines}" + (" as root" if strong else ""), "Whoever reads it can log in there",
+                     lambda a, t=t: a.technique == "Take SSH key" and a.gives == f"key:{t.user}@{t.host}", t,
+                     f"The key of {t.user} opens {', '.join(sorted(t.targets))}")
+        for a in s.domain_accounts:
+            if h.name in a.logged_in:
+                weak("keys_out", a.id, f"{a.id} is logged in", "Root here can take its credentials from memory",
+                     at("Take credentials from memory"), a)
+        for c in s.certificates:
+            if c.host == h.name:
+                weak("keys_out", "certificate", f"Certificate {c.name} logs in as {c.account}", "Whoever reads the file can log in",
+                     lambda a, c=c: a.technique == "Take certificate" and a.gives == f"cert:{c.name}", c)
+        held = [a for a in s.assets if a.host == h.name]
+        if held:
+            answer("data", "note", count(len(held), "item"),
+                   [(f"{a.name}, {a.sensitivity} sensitivity, {a.path}", a) for a in held])
+        for x in s.shares:
+            if x.server == h.name:
+                if x.root_squash:
+                    answer("files", "good", "limited", [(f"{x.name}, {x.path}", x)])
+                else:
+                    weak("files", x.name, f"{x.name}: trusts root on its clients (no_root_squash)",
+                         f"Root on {', '.join(x.clients)} can read and change every file",
+                         lambda a, x=x: a.technique == "Read file share" and a.gives == f"share:{x.name}", x)
+        # Protection
+        answer("watched", *(("good", "yes") if h.sensors else ("note", "no", [("Only log files, after the run", None)])))
+        here = [p for p in s.protections if h.name in p.hosts]
+        if here:
+            mode = {"block": "blocks", "monitor": "only reports", "off": "switched off"}
+            answer("protected", "good" if any(p.mode == "block" and p.play for p in here) else "note",
+                   f"{len([p for p in here if p.play])} of {len(here)} built",
+                   [(f"{p.name} {mode[p.mode]}" + (f". {p.limits}" if p.limits else "")
+                     + (". Nobody reads its alerts" if p.reviewed is False else "") + _unbuilt(p), p) for p in here])
+        elif s.protections:
+            answer("protected", "note", "nothing")
+        else:
+            answer("protected", "unknown", "not described")
+        answer("updates", *(("none", "no") if set_to.get("updates") == "off" else ("unknown", "not known")))
+        services = [v for v in s.services if v.host == h.name and v.kind in ("app", "nfs", "proxy")]
         rows.append({"id": h.name, "label": h.name, "zone": label[h.zone], "role": h.role, "image": h.vm_type, "size": h.flavor,
-                     "system": f"{system['product']} {system.get('version', '')}".strip(), "products": products, "settings": settings,
-                     "parts": [{"kind": kind, "name": x.name, "text": text, "built": bool(x.play), **_evidence(x)}
-                               for kind, x, text in about], **_evidence(h)})
-    names = _group_rows(rows, lambda x: [v for k, v in x.items() if k not in ("id", "label")])
-    return {"rows": rows, "groups": names}
+                     "system": f"{system['product']} {system.get('version', '')}".strip(), "answers": answers,
+                     "weak": sum(len(a["items"]) for a in answers.values() if a["state"] == "weak"),
+                     "services": [{"text": f"{v.name}, port {v.port}, runs as {v.user}" + (_unbuilt(v) if v.kind == "app" else ""),
+                                   **_evidence(v)} for v in services],
+                     "products": [{k: p[k] for k in ("product", "version", "settings", "starts", "problem")} for p in products],
+                     **_evidence(h)})
+    order = ["every route", "short route", "yes", "no"]
+    names = _group_rows(rows, lambda x: [x[k] for k in ("zone", "role", "system", "basis")]
+                        + [(a["state"], a["text"]) for a in x["answers"].values()])
+    return {"questions": [{"key": k, "area": area, "text": text} for k, (area, text) in QUESTIONS.items()], "rows": rows,
+            "groups": names, "weaknesses": sorted(weaknesses.values(), key=lambda w: (order.index(w["use"]), w["area"], w["what"]))}
 
 
 def _evidence(x) -> dict:

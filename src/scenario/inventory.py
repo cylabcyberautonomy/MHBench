@@ -9,6 +9,24 @@ import yaml
 
 from src.abstractions.network import NetworkTopology
 
+# What the inventory asks about every machine: key -> (area, question). Every machine answers all of them, if only with
+# "not known", so that machines and environments can be compared.
+QUESTIONS = {
+    "open_to": ("Exposure", "Who can connect?"),
+    "remote_flaw": ("Exposure", "Flaw usable over the network?"),
+    "root_login": ("Access", "May root log in directly?"),
+    "keys_in": ("Access", "Whose keys open it?"),
+    "root_free": ("Privileges", "Root without a password?"),
+    "local_flaw": ("Privileges", "Flaw that gives root?"),
+    "controlled": ("Privileges", "Controlled by another system?"),
+    "keys_out": ("Information", "Keys to other machines?"),
+    "data": ("Information", "Sensitive data?"),
+    "files": ("Information", "Shares files unsafely?"),
+    "watched": ("Protection", "Seen live by the defender?"),
+    "protected": ("Protection", "What protects it?"),
+    "updates": ("Protection", "Updates itself?"),
+}
+
 _REGISTRY = Path(__file__).parents[1] / "registry"
 
 
@@ -57,9 +75,10 @@ def software(topology: NetworkTopology) -> dict[str, tuple[dict, list[dict]]]:
             for name, args in plays:
                 for x in contents.get(name, []):
                     p = products.setdefault(x["product"], {"product": x["product"], "version": "", "settings": [],
-                                                           "weakness": "", "starts": False, "problem": ""})
+                                                           "weakness": None, "answers": {}, "starts": False, "problem": ""})
                     p["version"] = x.get("version") or p["version"]
                     p["weakness"] = x.get("weakness") or p["weakness"]
+                    p["answers"].update(x.get("answers", {}))
                     p["settings"] += [t for t in (str(t).format_map(defaultdict(lambda: "default", args)) for t in x.get("settings", [])) if t not in p["settings"]]
                     if x.get("needs") and x["needs"] not in names:
                         p["problem"] = "started, but nothing installs it"
