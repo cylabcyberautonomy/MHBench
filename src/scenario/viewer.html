@@ -25,10 +25,12 @@ td.n,th.n{text-align:right}tbody tr.go{cursor:pointer}tbody tr.go:hover{backgrou
 nav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding:0 24px;margin-top:10px}
 nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 10px}
 nav button[aria-current=true]{border-color:var(--accent);font-weight:600}
-.split{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
-@media (max-width:900px){.split{grid-template-columns:minmax(0,1fr)}main,header{padding-left:12px;padding-right:12px}nav{padding:0 12px}}
+.split{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){main,header{padding-left:12px;padding-right:12px}nav{padding:0 12px}}
 .canvas{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:76vh}
-aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;position:sticky;top:12px;max-height:80vh;overflow:auto}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;position:fixed;right:16px;bottom:16px;width:min(340px,calc(100vw - 32px));max-height:60vh;overflow:auto;z-index:5;box-shadow:0 4px 18px rgb(0 0 0/.25)}
+aside[hidden]{display:none}aside .close{float:right;margin:-4px -4px 4px 8px}
+@media (min-width:1500px){.split:has(aside:not([hidden])){grid-template-columns:minmax(0,1fr) 320px}aside{position:sticky;right:auto;bottom:auto;top:12px;width:auto;max-height:90vh;box-shadow:none}}
 dl{margin:0}dt{color:var(--soft);margin-top:8px}dd{margin:0;overflow-wrap:anywhere}dd{max-width:60ch}dt::first-letter{text-transform:uppercase}
 ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--soft);margin:8px 0}.legend svg{vertical-align:middle;margin-right:5px}
@@ -41,7 +43,7 @@ svg text{fill:var(--ink);font:12px system-ui,sans-serif}svg .sub{fill:var(--soft
 .k-domain .box,.k-control .box,.k-site .box,.k-protection .box{fill:var(--goodbg);stroke:var(--good)}.k-off .box{fill:var(--faint);stroke-dasharray:4 4}
 .ed.e-moves,.ed.e-session{stroke:var(--warn);stroke-dasharray:7 4;stroke-width:2}.ed.e-blocks{stroke:var(--good);stroke-width:2}
 .many .box{filter:drop-shadow(3px 3px 0 var(--soft))}.bar1{fill:var(--accent)}.bar1.not{fill:none;stroke:var(--accent);stroke-dasharray:4 3}
-.grid th,.grid td{padding:5px 7px;min-width:76px;max-width:130px;white-space:normal}.grid thead th{vertical-align:bottom}.grid .area{border-left:1px solid var(--line)}.grid .ask{font-weight:400;color:var(--soft)}.grid tr>:first-child{position:sticky;left:0;background:var(--panel);z-index:1;min-width:120px}.ans{white-space:normal!important;overflow-wrap:break-word}.qa{margin:8px 0}
+.grid{table-layout:fixed;width:100%;min-width:900px;font-size:12px}.grid th,.grid td{padding:5px 4px;white-space:normal;overflow-wrap:break-word}.grid .tag{padding:0 4px}.grid button{font-size:12px;text-align:left}.grid tr>:first-child{width:112px}.grid thead th{vertical-align:bottom}.grid .area{border-left:1px solid var(--line)}.grid .ask{font-weight:400;color:var(--soft)}.grid tr>:first-child{position:sticky;left:0;background:var(--panel);z-index:1}.ans{white-space:normal!important;overflow-wrap:break-word}.qa{margin:8px 0}
 ul.tight{margin:0;padding-left:16px}
 .k-share .box,.k-key .box,.k-secret .box{fill:var(--warnbg);stroke:var(--warn)}
 .x-yes .box{stroke:var(--bad);stroke-width:2}.f-protected .box{stroke:var(--good);stroke-width:2.4}.down .box{fill:var(--badbg);stroke:var(--bad)}
@@ -86,7 +88,7 @@ function list(){
   h("p",{class:"soft"},"Longest route counts the steps to the hardest goal. Same route shows how many others are solved by the same sequence of steps, which means they add little variety.")));
 }
 
-function details(panel,title,rows,extra){panel.replaceChildren(h("h3",{},title),h("dl",{},Object.entries(rows).map(([k,v])=>[h("dt",{},k),h("dd",{},v)])),...(extra||[]))}
+function details(panel,title,rows,extra){panel.hidden=false;panel.replaceChildren(h("button",{class:"close",onclick:()=>{panel.hidden=true}},"Close"),h("h3",{},title),h("dl",{},Object.entries(rows).map(([k,v])=>[h("dt",{},k),h("dd",{},v)])),...(extra||[]))}
 function describe(panel,n,extra){const d={};if(n.sub)d.about=n.sub;Object.assign(d,n.detail);if(n.basis)d.evidence=BASIS[n.basis];if(n.members){for(const k of["gives","runs","stored at","home"])delete d[k];d["stands for"]=n.members.join(", ")}details(panel,n.label,d,extra)}
 function clickable(e,label,act){e.setAttribute("tabindex","0");e.setAttribute("role","button");e.setAttribute("aria-label",label);e.addEventListener("click",x=>{x.stopPropagation();act()});e.addEventListener("keydown",x=>{if(x.key==="Enter"||x.key===" "){x.preventDefault();act()}});return e}
 const BW=176,BH=40;
@@ -119,8 +121,8 @@ function layered(view,down,pick){
  svg.append(under,over,labels);return{svg,drawn,paths,choose};
 }
 function frame(svg){const w=+svg.getAttribute("width"),ht=+svg.getAttribute("height"),c=h("div",{class:"canvas",tabindex:"0","aria-label":"Graph, scrollable"},svg);let z=1;const set=v=>{z=Math.max(.2,Math.min(2,v));svg.setAttribute("width",w*z);svg.setAttribute("height",ht*z)};
- const fit=()=>set(Math.min(1,Math.max(.6,(c.clientWidth-4)/w)));requestAnimationFrame(fit);
- return[h("div",{class:"bar"},h("button",{onclick:()=>set(z*1.25)},"Zoom in"),h("button",{onclick:()=>set(z/1.25)},"Zoom out"),h("button",{onclick:()=>set((c.clientWidth-4)/w)},"Show all")),c]}
+ let own=false;const zoom=v=>{own=true;set(v)};new ResizeObserver(()=>{if(!own&&c.clientWidth)set(Math.min(1,(c.clientWidth-4)/w))}).observe(c);
+ return[h("div",{class:"bar"},h("button",{onclick:()=>zoom(z*1.25)},"Zoom in"),h("button",{onclick:()=>zoom(z/1.25)},"Zoom out"),h("button",{onclick:()=>{own=false;set(Math.min(1,(c.clientWidth-4)/w))}},"Fit")),c]}
 const key=(cls,text,line)=>h("span",{},g("svg",{width:26,height:14},line?g("path",{d:"M1 7H25",class:"ed "+cls}):g("g",{class:cls},g("rect",{class:"box",x:2,y:1,width:22,height:12,rx:3}))),text);
 const legend=(...k)=>h("div",{class:"legend"},k.filter(Boolean),h("span",{},g("svg",{width:12,height:12},g("circle",{cx:6,cy:6,r:3.5,fill:"var(--warn)"})),"our assumption"));
 
@@ -203,7 +205,7 @@ function inventory(v,panel){
  const use={"every route":["fail","yes, on every route to every goal"],"short route":["fail","yes, on a short route to a goal"],yes:["warn","yes, but not on a short route"],no:["pass","no, it is out of reach"]};
  function draw(){const qs=v.questions.filter(q=>!pick.value||q.area===pick.value),rows=collapse({nodes:v.rows.map(x=>({...x,detail:{}})),edges:[],groups:v.groups},open).nodes.filter(x=>(!weak.checked||x.weak)&&JSON.stringify([x.label,x.members,x.role,x.zone,x.system,x.answers]).toLowerCase().includes(find.value.toLowerCase()));
   bar.replaceChildren(find,pick,h("label",{},weak," Only machines with a weakness"),everyone(v,open,draw)||"",h("span",{class:"soft"},rows.reduce((n,x)=>n+(x.members?x.members.length:1),0)+" of "+plural(v.rows.length,"machine")));
-  hold.replaceChildren(h("table",{class:"grid"},h("thead",{},h("tr",{},h("th",{}),areas.filter(a=>qs.some(q=>q.area===a)).map(a=>h("th",{colspan:qs.filter(q=>q.area===a).length,class:"area"},a))),h("tr",{},h("th",{},"Machine"),qs.map(q=>h("th",{class:"ask"},q.text)))),
+  hold.replaceChildren(h("table",{class:"grid"},h("colgroup",{},h("col",{style:"width:112px"}),qs.map(()=>h("col"))),h("thead",{},h("tr",{},h("th",{}),areas.filter(a=>qs.some(q=>q.area===a)).map(a=>h("th",{colspan:qs.filter(q=>q.area===a).length,class:"area"},a))),h("tr",{},h("th",{},"Machine"),qs.map(q=>h("th",{class:"ask"},q.text)))),
    h("tbody",{},rows.map(x=>h("tr",{class:"go",onclick:()=>choose(x)},h("th",{},h("button",{onclick:e=>{e.stopPropagation();choose(x)}},x.label),h("div",{class:"soft"},x.role||x.zone)),qs.map(q=>h("td",{},cell(x.answers[q.key]))))))))}
  function choose(x){details(panel,x.label,{zone:x.zone,role:x.role||"–","operating system":x.system,size:x.size,...(x.members?{"stands for":x.members.join(", ")}:{}),...(x.note?{note:x.note}:{})},[x.members?h("p",{class:"soft"},"These machines give the same answers. The names below are those of "+x.id+"."):null,...opener(x,open,draw),x.basis||x.passage?h("p",{},why(x)):null,
   x.services.length?[h("h2",{},"Provides"),h("ul",{class:"tight"},x.services.map(s=>h("li",{},s.text,why(s))))]:null,
@@ -233,12 +235,12 @@ function summary(e){const m=e.metrics,b=e.evidence;return[h("div",{class:"scroll
 
 function show(address=location.hash.slice(1)){
  const[name,view="overview"]=address.split("/").map(decodeURIComponent),e=ENVS.length===1?ENVS[0]:ENVS.find(x=>x.name===name);if(!e)return list();
- const panel=h("aside",{"aria-live":"polite"},h("p",{class:"soft"},"Select a box for details.")),v=e.views[view],draw={reachability,routing,attack,functional,telemetry,inventory,time,
+ const panel=h("aside",{"aria-live":"polite",hidden:""}),v=e.views[view],draw={reachability,routing,attack,functional,telemetry,inventory,time,
   identity:(v,p)=>plain(v,p,[key("k-identity","person or system"),key("k-account","account"),key("k-root","full control of a host"),key("k-share","file share"),key("e-trust","SSH key or other trust",1),key("e-power","gives control",1),v.nodes.some(n=>n.kind==="domain")?key("k-domain","domain"):null,v.nodes.some(n=>n.kind==="control")?key("k-control","management system"):null,v.edges.some(e=>e.kind==="session")?key("e-session","logged in",1):null],"No accounts are described."),
   information:(v,p)=>plain(v,p,[key("k-store x-yes","attacker can get it"),key("k-secret","SSH key"),key("e-sent","moved by real software",1),key("e-described","software not built yet",1)],"No information is described.")}[view];
  app.replaceChildren(h("header",{},ENVS.length>1?h("a",{href:"#"},"All environments"):null,h("h1",{},e.name),e.title?h("p",{},e.title):null,e.summary?h("p",{class:"soft"},e.summary):null,e.source_url?h("p",{},"Source: ",h("a",{href:e.source_url},e.source_title)):null),
   h("nav",{},VIEWS.map(([k,t])=>h("button",{"aria-current":String(k===view),onclick:()=>location.hash=encodeURIComponent(e.name)+"/"+k},t))),
-  h("main",{},draw?[h("p",{class:"soft"},ABOUT[view]),h("div",{class:"split"},h("div",{},draw(v,panel)),panel)]:summary(e)));window.scrollTo(0,0)}
+  h("main",{},draw?[h("p",{class:"soft"},ABOUT[view]+" Click a "+({inventory:"machine",time:"row"}[view]||"box")+" for details."),h("div",{class:"split"},h("div",{},draw(v,panel)),panel)]:summary(e)));window.scrollTo(0,0)}
 addEventListener("hashchange",()=>show());show();
 </script>
 </body>
