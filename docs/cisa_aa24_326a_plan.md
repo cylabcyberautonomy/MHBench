@@ -60,15 +60,50 @@ name the products below, so any real one that fits the description is allowed. E
 
 A phase is finished when its "Done when" is true **on a running network**, and its keys are removed from `gaps`.
 
-### Phase 1: prove what we have
+### Phase 1: prove what we have, and close the extra openings
 
 Build the existing images, deploy a small scenario, and compare the graphs with the running network.
 
 - Add `mhbench scenario verify`: from each host, try every connection, share, key and login that the graphs show, and
   the ones that they show as blocked. Every later phase uses it.
 - Record deploy time and cost per machine, for decision 1.
-- **Done when** `verify` finds no difference between the graphs and the network, and teardown leaves nothing behind.
-- Closes no gaps. Needs: a cloud account.
+- Close the openings that MHBench adds itself. See [Extra openings](#extra-openings-to-close).
+- **Done when** `verify` finds no difference between the graphs and the network, no connection works that the scenario
+  does not describe or the list of exceptions does not name, and teardown leaves nothing behind.
+- Closes no gaps. Needs: a cloud account, and changes in Arena for the attackers.
+
+### Extra openings to close
+
+MHBench opens connections that no scenario asks for. Some contradict the report, so under "no simplifications" they have
+to go. Only what the scenario describes may be open, plus a short list of exceptions that an experiment cannot do without.
+
+| Opening today | Why it is wrong | Change |
+|---|---|---|
+| Every zone, also operational technology, may open any connection to the attacker (`c2-callback`) | The report says that most Linux systems could not reach the Internet directly, and that the red team had to go through an internal proxy. The attacker's zone stands in for the Internet | Remove it. A zone reaches the attacker only if it has `internet_egress`, and otherwise only through the web proxy |
+| Hosts in one zone may use every port of each other (`same-subnet`) | Nobody stated or assumed this, so the page cannot show evidence for it | Add a field to each zone: open, closed, or a list of ports, with `basis` and `passage` like any other part. No silent default |
+| The management host may use every port of every host (`management`) | More than setup needs | Allow SSH only. For Windows, allow the port that Ansible uses |
+| The defender's machine may use every port of every host except the attacker's (`defender-access`) | More than most defenders need. It exists only in experiments with a defender | Allow SSH, and further ports only when the defender asks for them |
+| On Google Cloud, the management host accepts every connection from the whole Internet and from the attacker | OpenStack allows SSH from anywhere and telemetry from the victims only. An attacker could send false telemetry to the relay. The routing view says "SSH only", which is not true there | Use the OpenStack rules on both clouds, and add the management host to `ingress_rules` so that the page shows it |
+
+**Exceptions that remain.** SSH from the management host, telemetry from the victims to the relay (port 9200), and the
+defender's access. They belong to the experiment and not to the organization. The page must show them separately, and the
+attacker must not be able to use them.
+
+How to do it:
+
+1. Change `ingress_rules` in `src/deployment/access_rules.py`. Both clouds and the graphs use it, so they change together.
+   The management host's own rules are in the two backends and have to move there first.
+2. Limit outbound traffic in the same way. A zone may now send to every address inside the range, and only the receiving
+   firewall stops it.
+3. Make it a rule in code: a check fails if any opening is neither described in the scenario nor on the list of
+   exceptions. Add the rule to `scenarios/RULES.md`.
+4. Change Arena's attackers **before** removing the callbacks. Their implants connect straight to the attacker's machine,
+   so without support for the web proxy those experiments stop working. This is a change in the Arena repository.
+5. Keep the older topologies in `environments/` as they are, unless we decide otherwise. Removing the callbacks there
+   would change results that people may already compare with.
+
+**Done when** no route in the network view exists without a described connection or a named exception, `verify` confirms
+it on both clouds, and an implant on an internal server reaches the attacker through the proxy but not directly.
 
 ### Phase 2: Linux servers and users
 
@@ -271,6 +306,7 @@ management host, so phase 1 must show whether that is enough.
 
 ## Risks
 
+- **Attackers that cannot use a proxy.** Closing the direct way to the attacker breaks them until Arena supports it.
 - **Licences.** Without decisions 3, 4 and 5, phases 3 to 8 cannot finish, and no substitute is allowed.
 - **Old software.** Red Hat 7, Tower 3.8 and Windows Server 2012 R2 are out of support. Keep our own copies of the
   installers, because the originals may disappear.
