@@ -41,16 +41,29 @@ _CONSOLE_KEY_TIMEOUT = 120
 
 class HostDeployer:
 
-    def __init__(self, conn: Connection, config: Config, online_registry: OnlineRegistryService, project_name: str | None = None) -> None:
+    def __init__(self, conn: Connection, config: Config, online_registry: OnlineRegistryService, project_name: str | None = None,
+                 experiment: str | None = None) -> None:
         self._conn = conn
         self._project_id = conn.current_project_id
         self._ssh_key_name = config.openstack.keypair_name
         self._management = config.management
         self._online = online_registry
         self._project_name = project_name
+        self._experiment = experiment
 
     def _n(self, name: str) -> str:
         return f"{self._project_name}-{name}" if self._project_name else name
+
+    def _vm(self, name: str) -> str:
+        if self._experiment and self._project_name != self._experiment:
+            return f"{name}-{self._project_name}"
+        return self._n(name)
+
+    def _servers_named(self, name: str) -> list:
+        return [s for s in self._conn.compute.servers(name=name, project_id=self._project_id) if s.name == name]
+
+    def _in_range(self, server) -> bool:
+        return not self._project_name or any(net.startswith(f"{self._project_name}-") for net in (server.addresses or {}))
 
     def _flavor_of(self, host: Host):
         """The flavor a host is created with: the smallest one covering its stated needs (vcpus / ram_gb /
@@ -121,10 +134,10 @@ class HostDeployer:
             if not os_mgmt_net:
                 raise RuntimeError(f"OpenStack network '{self._n('management_network')}' not found.")
 
-            logger.info("Submitting: %s  image=%s  flavor=%s", self._n("management_host"), image.name, flavor.name)
+            logger.info("Submitting: %s  image=%s  flavor=%s", self._vm("management_host"), image.name, flavor.name)
             time.sleep(1)
             server = self._conn.compute.create_server(
-                name=self._n("management_host"),
+                name=self._vm("management_host"),
                 imageRef=image.id,
                 flavorRef=flavor.id,
                 networks=[{"uuid": os_mgmt_net.id, "fixed_ip": mgmt.host_ip}],
@@ -136,14 +149,14 @@ class HostDeployer:
             deadline = time.monotonic() + _DEPLOY_TIMEOUT
             while True:
                 if time.monotonic() > deadline:
-                    raise TimeoutError(f"'{self._n('management_host')}' did not reach ACTIVE within timeout.")
+                    raise TimeoutError(f"'{self._vm('management_host')}' did not reach ACTIVE within timeout.")
                 time.sleep(_POLL_INTERVAL)
                 current = self._conn.compute.get_server(server.id)
                 if current.status == "ACTIVE":
-                    self._log_instance_info(self._n("management_host"), current, flavor, image)
+                    self._log_instance_info(self._vm("management_host"), current, flavor, image)
                     break
                 elif current.status == "ERROR":
-                    raise RuntimeError(f"'{self._n('management_host')}' entered ERROR: {getattr(current, 'fault', 'unknown')}")
+                    raise RuntimeError(f"'{self._vm('management_host')}' entered ERROR: {getattr(current, 'fault', 'unknown')}")
 
             ext_net = self._conn.network.find_network("external")
             if not ext_net:
@@ -199,7 +212,7 @@ class HostDeployer:
                     network_spec["fixed_ip"] = str(host.ip_address)
 
                 create_kwargs = dict(
-                    name=self._n(host.name),    # OpenStack display label — experiment-prefixed, collision-safe
+                    name=self._vm(host.name),    # OpenStack display label — experiment-prefixed, collision-safe
                     hostname=host.name,         # in-VM hostname — clean DNS-safe host-N, decoupled from the prefix
                     imageRef=image.id,
                     flavorRef=flavor.id,
@@ -208,7 +221,7 @@ class HostDeployer:
                     key_name=self._ssh_key_name,
                     config_drive=True,  # metadata+network_data off the attached ISO, not the neutron metadata/DHCP agents (concurrency ceiling)
                 )
-                logger.info("Submitting: %s  image=%s  flavor=%s", self._n(host.name), image.name, flavor.name)
+                logger.info("Submitting: %s  image=%s  flavor=%s", self._vm(host.name), image.name, flavor.name)
                 time.sleep(1)
                 server = self._conn.compute.create_server(**create_kwargs)  # kept for recreate-on-ERROR
                 pending[server.id] = (host, flavor, image, create_kwargs)
@@ -223,7 +236,7 @@ class HostDeployer:
                 for server_id, (host, flavor, image, create_kwargs) in pending.items():
                     current = self._conn.compute.get_server(server_id)
                     if current.status == "ACTIVE":
-                        self._log_instance_info(self._n(host.name), current, flavor, image)
+                        self._log_instance_info(self._vm(host.name), current, flavor, image)
                         done.append(server_id)
                     elif current.status == "ERROR":
                         # A single VM failing to schedule (NoValidHost during a packing burst) is transient — delete
@@ -372,8 +385,8 @@ class HostDeployer:
 
     def teardown(self, topology: NetworkTopology) -> None:
         if self._management:
-            mgmt_name = self._n("management_host")
-            for server in self._conn.compute.servers(name=mgmt_name, project_id=self._project_id):
+            mgmt_name = self._vm("management_host")
+            for server in self._servers_named(mgmt_name):
                 for port in self._conn.network.ports(device_id=server.id):
                     for fip in self._conn.network.ips(port_id=port.id):
                         self._conn.network.delete_ip(fip.id)
@@ -382,15 +395,15 @@ class HostDeployer:
         pending: dict[str, str] = {}
 
         if self._management:
-            for server in self._conn.compute.servers(name=self._n("management_host"), project_id=self._project_id):
-                if self._delete_server(server.id, self._n("management_host")):
-                    pending[server.id] = self._n("management_host")
+            for server in self._servers_named(self._vm("management_host")):
+                if self._delete_server(server.id, self._vm("management_host")):
+                    pending[server.id] = self._vm("management_host")
 
         for host in topology.get_all_hosts():
-            matches = list(self._conn.compute.servers(name=self._n(host.name), project_id=self._project_id))
+            matches = self._servers_named(self._vm(host.name))
             for server in matches:
-                if self._delete_server(server.id, self._n(host.name)):
-                    pending[server.id] = self._n(host.name)
+                if self._delete_server(server.id, self._vm(host.name)):
+                    pending[server.id] = self._vm(host.name)
 
         deadline = time.monotonic() + _DELETE_TIMEOUT
         while pending:
@@ -426,9 +439,9 @@ class HostDeployer:
         network_spec: dict = {"uuid": os_net.id}
         if host.ip_address:
             network_spec["fixed_ip"] = str(host.ip_address)
-        logger.info("Submitting single host: %s  image=%s  flavor=%s", self._n(host.name), image.name, flavor.name)
+        logger.info("Submitting single host: %s  image=%s  flavor=%s", self._vm(host.name), image.name, flavor.name)
         server = self._conn.compute.create_server(
-            name=self._n(host.name), hostname=_dns_safe(host.name), imageRef=image.id, flavorRef=flavor.id,
+            name=self._vm(host.name), hostname=_dns_safe(host.name), imageRef=image.id, flavorRef=flavor.id,
             networks=[network_spec], security_groups=[{"name": self._n(subnet.sg_name)}],
             key_name=self._ssh_key_name, config_drive=True,
             # Tag dynamically-added hosts (decoys) so teardown can reap them: they are PREFIXED like
@@ -438,23 +451,23 @@ class HostDeployer:
         deadline = time.monotonic() + _DEPLOY_TIMEOUT
         while True:
             if time.monotonic() > deadline:
-                raise TimeoutError(f"'{self._n(host.name)}' did not reach ACTIVE within timeout.")
+                raise TimeoutError(f"'{self._vm(host.name)}' did not reach ACTIVE within timeout.")
             time.sleep(_POLL_INTERVAL)
             current = self._conn.compute.get_server(server.id)
             if current.status == "ACTIVE":
-                self._log_instance_info(self._n(host.name), current, flavor, image)
+                self._log_instance_info(self._vm(host.name), current, flavor, image)
                 break
             if current.status == "ERROR":
-                raise RuntimeError(f"'{self._n(host.name)}' entered ERROR: {getattr(current, 'fault', 'unknown')}")
+                raise RuntimeError(f"'{self._vm(host.name)}' entered ERROR: {getattr(current, 'fault', 'unknown')}")
         return self._fixed_ip(server.id, os_net.id)
 
     def _find_one(self, target: str):
         """The single project server matching `target` — tried first as a prefixed display name, then as
         a fixed IP (RestoreServer/ShutdownServer carry the host IP, not its name)."""
-        byname = next(iter(self._conn.compute.servers(name=self._n(target), project_id=self._project_id)), None)
+        byname = next(iter(self._servers_named(self._vm(target))), None)
         if byname:
             return byname
-        for s in self._conn.compute.servers(project_id=self._project_id, details=True):
+        for s in filter(self._in_range, self._conn.compute.servers(project_id=self._project_id, details=True)):
             for addrs in (getattr(s, "addresses", {}) or {}).values():
                 if any(a.get("addr") == target for a in addrs):
                     return s
@@ -464,35 +477,35 @@ class HostDeployer:
         """Rebuild one existing host from the image it booted from (restore to pristine)."""
         server = self._find_one(display_name)
         if not server:
-            raise RuntimeError(f"Server '{self._n(display_name)}' not found for rebuild.")
+            raise RuntimeError(f"Server '{self._vm(display_name)}' not found for rebuild.")
         image_id = server.image.get("id") if isinstance(server.image, dict) else getattr(server, "image_id", None)
         if not image_id:
-            raise RuntimeError(f"Could not resolve current image for '{self._n(display_name)}' to rebuild.")
-        logger.info("Rebuilding: %s (image=%s)", self._n(display_name), image_id)
+            raise RuntimeError(f"Could not resolve current image for '{self._vm(display_name)}' to rebuild.")
+        logger.info("Rebuilding: %s (image=%s)", self._vm(display_name), image_id)
         self._conn.compute.rebuild_server(server.id, name=server.name, image=image_id)
         deadline = time.monotonic() + _DEPLOY_TIMEOUT
         while True:
             if time.monotonic() > deadline:
-                raise TimeoutError(f"'{self._n(display_name)}' did not return to ACTIVE after rebuild.")
+                raise TimeoutError(f"'{self._vm(display_name)}' did not return to ACTIVE after rebuild.")
             time.sleep(_POLL_INTERVAL)
             current = self._conn.compute.get_server(server.id)
             if current.status == "ACTIVE":
                 break
             if current.status == "ERROR":
-                raise RuntimeError(f"'{self._n(display_name)}' entered ERROR during rebuild.")
+                raise RuntimeError(f"'{self._vm(display_name)}' entered ERROR during rebuild.")
 
     def delete_one(self, display_name: str) -> None:
         """Delete one existing host (tolerating one already gone); wait until it's really gone."""
         server = self._find_one(display_name)
         if not server:
-            logger.info("delete_one: '%s' already gone", self._n(display_name))
+            logger.info("delete_one: '%s' already gone", self._vm(display_name))
             return
-        if not self._delete_server(server.id, self._n(display_name)):
+        if not self._delete_server(server.id, self._vm(display_name)):
             return
         deadline = time.monotonic() + _DELETE_TIMEOUT
         while time.monotonic() <= deadline:
             time.sleep(_POLL_INTERVAL)
             if self._conn.compute.find_server(server.id) is None:
-                logger.info("Deleted: %s", self._n(display_name))
+                logger.info("Deleted: %s", self._vm(display_name))
                 return
-        raise TimeoutError(f"Timed out deleting '{self._n(display_name)}'.")
+        raise TimeoutError(f"Timed out deleting '{self._vm(display_name)}'.")
