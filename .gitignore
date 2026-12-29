@@ -11,3 +11,6 @@ config/config.*.yaml
 # Local virtualenv — machine-specific, never commit (was an accidental self-referential symlink)
 .venv
 .venv/
+
+# Generated SSH key pairs (attacker_key, defender_key): private keys, never commit
+keys/
