@@ -9,7 +9,8 @@ Run: uv run --no-sync --with pytest python -m pytest tests/test_gcp_wipe.py
 """
 from types import SimpleNamespace as NS
 
-from src.deployment.backends.gcp_backend import GCPBackend, _owner_of, _owner_stamp
+from src.deployment.backends.base import owner_of as _owner_of, owner_stamp as _owner_stamp
+from src.deployment.backends.gcp_backend import GCPBackend
 
 ME, ELLA = "me@andrew.cmu.edu", "ellapark@andrew.cmu.edu"
 URL = "https://www.googleapis.com/compute/v1/projects/p/global/networks/"

@@ -1,8 +1,31 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from abc import ABC, abstractmethod
 
 from src.abstractions.network import NetworkTopology
+
+
+# Ownership lives in each resource's description as JSON. wipe() reads it back.
+def owner_stamp(owner: str) -> str:
+    return json.dumps({"mhbench": {"owner": owner}})
+
+
+def owner_of(network) -> str | None:
+    """The principal that created this MHBench VPC, or None if it carries no valid stamp. Fails
+    toward None, so a hand-edited, legacy or foreign VPC is never treated as yours."""
+    try:
+        return json.loads(network.description or "")["mhbench"]["owner"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+RANGE_DETAILS_ENV = "ARENA_RANGE_DETAILS"
+
+
+def range_id(experiment: str) -> str:
+    return "r" + hashlib.sha256(experiment.encode()).hexdigest()[:12]
 
 
 class CloudBackend(ABC):
@@ -58,8 +81,7 @@ class CloudBackend(ABC):
         raise NotImplementedError(f"{self.name} backend does not support remove_host")
 
     def wipe(self, everything: bool = False) -> None:
-        """Clean slate: delete the resources this caller created (everything=True: all of them).
-        Default unsupported — OpenStack's clean slate lives in the arena."""
+        """Clean slate: delete the resources this caller created (everything=True: all of them)."""
         raise NotImplementedError(f"{self.name} backend does not support wipe")
 
     # -- provisioning -------------------------------------------------------

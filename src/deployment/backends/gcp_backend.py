@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -10,7 +9,7 @@ from pathlib import Path
 
 from config.config import Config, GCPConfig
 from src.abstractions.network import NetworkTopology
-from src.deployment.backends.base import CloudBackend
+from src.deployment.backends.base import RANGE_DETAILS_ENV, CloudBackend, owner_of, owner_stamp, range_id
 from src.deployment.online_registry_service import OnlineRegistryService
 
 logger = logging.getLogger(__name__)
@@ -18,6 +17,7 @@ logger = logging.getLogger(__name__)
 _OP_TIMEOUT = 1200       # per-operation wait ceiling (image pull for a big instance can be slow)
 _VM_CREATE_RETRIES = 3
 _POLL_INTERVAL = 5
+_DESCRIPTION_LIMIT = 2048
 
 
 def _lazy_compute():
@@ -42,29 +42,6 @@ def _gcp_name(name: str) -> str:
     if not s or not s[0].isalpha():
         s = "m-" + s
     return s[:63].rstrip("-")
-
-
-# VPC ownership lives in the network's description as JSON: networks (unlike instances) have no
-# labels field, and every other resource MHBench creates hangs off its VPC. wipe() reads it back.
-def _owner_stamp(owner: str) -> str:
-    return json.dumps({"mhbench": {"owner": owner}})
-
-
-def _owner_of(network) -> str | None:
-    """The principal that created this MHBench VPC, or None if it carries no valid stamp. Fails
-    toward None, so a hand-edited, legacy or foreign VPC is never treated as yours."""
-    try:
-        return json.loads(network.description or "")["mhbench"]["owner"]
-    except (ValueError, KeyError, TypeError):
-        return None
-
-
-RANGE_DETAILS_ENV = "ARENA_RANGE_DETAILS"
-_DESCRIPTION_LIMIT = 2048
-
-
-def range_id(experiment: str) -> str:
-    return "r" + hashlib.sha256(experiment.encode()).hexdigest()[:12]
 
 
 class GCPBackend(CloudBackend):
@@ -207,7 +184,7 @@ class GCPBackend(CloudBackend):
                 project=self._project, region=self._region,
                 subnetwork_resource=c.Subnetwork(
                     name=self._subnet_name("management"),
-                    description=_owner_stamp(self._owner()),
+                    description=owner_stamp(self._owner()),
                     ip_cidr_range=self._management.cidr,
                     network=self._net_url(),
                     region=self._region,
@@ -220,7 +197,7 @@ class GCPBackend(CloudBackend):
                 project=self._project, region=self._region,
                 subnetwork_resource=c.Subnetwork(
                     name=self._subnet_name(subnet.name),
-                    description=_owner_stamp(self._owner()),
+                    description=owner_stamp(self._owner()),
                     ip_cidr_range=str(subnet.cidr),
                     network=self._net_url(),
                     region=self._region,
@@ -314,7 +291,7 @@ class GCPBackend(CloudBackend):
                     ))
 
     def _insert_firewall(self, firewall) -> None:
-        firewall.description = _owner_stamp(self._owner())
+        firewall.description = owner_stamp(self._owner())
         logger.info("Creating firewall rule '%s'...", firewall.name)
         self._wait(self._firewalls.insert(project=self._project, firewall_resource=firewall))
 
@@ -344,7 +321,7 @@ class GCPBackend(CloudBackend):
         self._wait(self._routers.insert(
             project=self._project, region=self._region,
             router_resource=c.Router(name=self._n("router"), network=self._net_url(), nats=[nat],
-                                     description=_owner_stamp(self._owner())),
+                                     description=owner_stamp(self._owner())),
         ))
 
     def teardown_network(self, topology: NetworkTopology) -> None:
@@ -463,7 +440,7 @@ class GCPBackend(CloudBackend):
         and every instance in the project whatever network it is on."""
         me = None if everything else self._owner()
         nets = {n.name for n in self._networks.list(project=self._project)
-                if n.name != "default" and (everything or _owner_of(n) == me)}
+                if n.name != "default" and (everything or owner_of(n) == me)}
         logger.info("Wiping %d VPC(s)%s: %s", len(nets), "" if everything else f" owned by {me}", sorted(nets))
 
         def on_target(network_url: str) -> bool:
@@ -473,7 +450,7 @@ class GCPBackend(CloudBackend):
             """Its own stamp decides. Unstamped resources (the harness C2, defender decoys, anything from
             before stamping) fall back to sitting on a target VPC. A resource stamped by someone else is
             never taken, even inside your VPC — that VPC's delete then fails rather than kill their work."""
-            owner = None if everything else _owner_of(res)
+            owner = None if everything else owner_of(res)
             if owner is not None:
                 return owner == me
             return any(on_target(u) for u in network_urls)
@@ -556,7 +533,7 @@ class GCPBackend(CloudBackend):
 
         return c.Instance(
             name=name,
-            description=_owner_stamp(self._owner()),
+            description=owner_stamp(self._owner()),
             # clean in-VM hostname (host-N.mhbench.internal), decoupled from the prefixed provider label
             hostname=f"{_gcp_name(host_name)}.mhbench.internal",
             machine_type=machine_type,

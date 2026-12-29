@@ -14,11 +14,14 @@ logger = logging.getLogger(__name__)
 
 class NetworkDeployer:
 
-    def __init__(self, conn: Connection, config: Config, project_name: str | None = None) -> None:
+    def __init__(self, conn: Connection, config: Config, project_name: str | None = None,
+                 stamp: str = "", router_tags: list[str] = ()) -> None:
         self._conn = conn
         self._project_id = conn.current_project_id
         self._management = config.management
         self._project_name = project_name
+        self._stamp = stamp
+        self._router_tags = list(router_tags)
 
     def _n(self, name: str) -> str:
         return f"{self._project_name}-{name}" if self._project_name else name
@@ -31,6 +34,7 @@ class NetworkDeployer:
         logger.info("Creating router...")
         router = self._conn.network.create_router(
             name=self._n("router"),
+            description=self._stamp,
             admin_state_up=True,
             external_gateway_info={"network_id": ext_net.id},
         )
@@ -52,11 +56,14 @@ class NetworkDeployer:
             self._conn.network.update_router(router.id, external_gateway_info={"network_id": ext_net.id})
             time.sleep(3)
         logger.info("Router external gateway attached")
+        if self._router_tags:
+            self._conn.network.set_tags(router, self._router_tags)
 
         if self._management:
             mgmt = self._management
             logger.info("Creating management_network...")
-            os_mgmt_net = self._conn.network.create_network(name=self._n("management_network"), admin_state_up=True)
+            os_mgmt_net = self._conn.network.create_network(name=self._n("management_network"), description=self._stamp,
+                                                           admin_state_up=True)
             time.sleep(1)
             deadline = time.monotonic() + 60
             while self._conn.network.get_network(os_mgmt_net.id).status != "ACTIVE":
@@ -66,6 +73,7 @@ class NetworkDeployer:
             logger.info("management_network ACTIVE — creating management_subnet...")
             os_mgmt_subnet = self._conn.network.create_subnet(
                 name=self._n("management_subnet"),
+                description=self._stamp,
                 network_id=os_mgmt_net.id,
                 ip_version=4,
                 cidr=mgmt.cidr,
@@ -93,6 +101,7 @@ class NetworkDeployer:
             logger.info("Creating network '%s'...", self._n(subnet.name))
             os_net = self._conn.network.create_network(
                 name=self._n(subnet.name),
+                description=self._stamp,
                 admin_state_up=True,
             )
             time.sleep(1)
@@ -105,6 +114,7 @@ class NetworkDeployer:
 
             os_subnet = self._conn.network.create_subnet(
                 name=self._n(f"{subnet.name}-subnet"),
+                description=self._stamp,
                 network_id=os_net.id,
                 ip_version=4,
                 cidr=str(subnet.cidr),
@@ -132,7 +142,7 @@ class NetworkDeployer:
             logger.info("Creating security group '%s'...", self._n(subnet.sg_name))
             sg = self._conn.network.create_security_group(
                 name=self._n(subnet.sg_name),
-                description=f"Security group for {subnet.name}",
+                description=self._stamp,
             )
             time.sleep(1)
             if subnet.external:
@@ -214,7 +224,7 @@ class NetworkDeployer:
             logger.info("Creating security group '%s'...", self._n("management_sg"))
             mgmt_sg = self._conn.network.create_security_group(
                 name=self._n("management_sg"),
-                description="Security group for management network",
+                description=self._stamp,
             )
             time.sleep(1)
             # The mgmt host is the bastion (it holds the floating IP) AND the telemetry relay host, so it
