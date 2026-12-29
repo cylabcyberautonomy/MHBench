@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import os
 import re
 import time
 from pathlib import Path
@@ -57,6 +59,14 @@ def _owner_of(network) -> str | None:
         return None
 
 
+RANGE_DETAILS_ENV = "ARENA_RANGE_DETAILS"
+_DESCRIPTION_LIMIT = 2048
+
+
+def range_id(experiment: str) -> str:
+    return "r" + hashlib.sha256(experiment.encode()).hexdigest()[:12]
+
+
 class GCPBackend(CloudBackend):
     """Google Cloud provider.
 
@@ -81,7 +91,8 @@ class GCPBackend(CloudBackend):
         self._config = config
         self._gcp: GCPConfig = config.gcp
         self._online = online_registry
-        self._project_name = project_name
+        self._experiment = project_name
+        self._project_name = range_id(project_name) if project_name else None
         self._management = config.management
 
         compute = _lazy_compute()
@@ -107,6 +118,11 @@ class GCPBackend(CloudBackend):
         self._region = self._gcp.region
         self._zone = self._gcp.zone
 
+        if project_name:
+            existing = {network.name for network in self._networks.list(project=self._project)}
+            if self._net_name() not in existing and _gcp_name(f"{project_name}-vpc") in existing:
+                self._project_name = project_name
+
     # -- naming helpers -----------------------------------------------------
 
     def _n(self, name: str) -> str:
@@ -123,7 +139,11 @@ class GCPBackend(CloudBackend):
         teardown_hosts deletes by the same _inst() name and _sweep_vpc() catches anything left over.
         Network resources (VPC/subnet/firewall/router) keep _n() — they are not attacker-visible and
         the decoy's subnet lookup depends on the experiment-prefixed subnet name."""
-        return _gcp_name(name)
+        plain = _gcp_name(name)
+        if not self._experiment:
+            return plain
+        suffix = f"-{range_id(self._experiment)}"
+        return plain[:63 - len(suffix)].rstrip("-") + suffix
 
     def _net_name(self) -> str:
         return self._n("vpc")
@@ -174,7 +194,7 @@ class GCPBackend(CloudBackend):
         logger.info("Creating VPC network '%s'...", self._net_name())
         self._wait(self._networks.insert(project=self._project, network_resource=c.Network(
             name=self._net_name(),
-            description=_owner_stamp(self._owner()),
+            description=self._network_description(),
             auto_create_subnetworks=False,
             routing_config=c.NetworkRoutingConfig(routing_mode="REGIONAL"),
         )))
@@ -209,6 +229,16 @@ class GCPBackend(CloudBackend):
 
         self._create_firewall_rules(topology)
         self._create_nat(topology)
+
+    def _network_description(self) -> str:
+        stamp = {"mhbench": {"owner": self._owner()}}
+        if self._experiment:
+            stamp["arena"] = {"experiment": self._experiment, **json.loads(os.environ.get(RANGE_DETAILS_ENV, "{}"))}
+        text = json.dumps(stamp)
+        if len(text) > _DESCRIPTION_LIMIT:
+            raise ValueError(f"The experiment's details take {len(text)} characters and a VPC description holds "
+                             f"{_DESCRIPTION_LIMIT}. Shorten the experiment name.")
+        return text
 
     def _create_firewall_rules(self, topology: NetworkTopology) -> None:
         c = self._compute
@@ -359,8 +389,7 @@ class GCPBackend(CloudBackend):
         try:
             for inst in self._instances.list(project=self._project, zone=self._zone):
                 if any((nic.network or "").endswith(net_suffix) for nic in inst.network_interfaces):
-                    self._delete(lambda n=inst.name: self._instances.delete(
-                        project=self._project, zone=self._zone, instance=n), f"stray instance {inst.name}")
+                    self._delete(lambda n=inst.name: self._delete_instance(n), f"stray instance {inst.name}")
         except Exception:
             logger.exception("VPC instance sweep failed for %s (continuing teardown)", self._net_name())
         try:
@@ -553,8 +582,7 @@ class GCPBackend(CloudBackend):
                 logger.warning("Instance '%s' create failed (%s) — retry %d/%d",
                                instance.name, exc, attempt, _VM_CREATE_RETRIES)
                 # a half-created instance blocks the retry; best-effort delete first
-                self._delete(lambda: self._instances.delete(project=self._project, zone=self._zone, instance=instance.name),
-                             f"errored instance {instance.name}")
+                self._delete(lambda: self._delete_instance(instance.name), f"errored instance {instance.name}")
                 time.sleep(_POLL_INTERVAL)
 
     def provision_hosts(self, topology: NetworkTopology) -> str | None:
@@ -600,8 +628,7 @@ class GCPBackend(CloudBackend):
                         raise RuntimeError(f"Instance '{name}' failed after {attempt} attempts: {exc}")
                     logger.warning("Instance '%s' failed (%s) — recreating (attempt %d/%d)",
                                    name, exc, attempt, _VM_CREATE_RETRIES)
-                    self._delete(lambda name=name: self._instances.delete(
-                        project=self._project, zone=self._zone, instance=name), f"errored instance {name}")
+                    self._delete(lambda name=name: self._delete_instance(name), f"errored instance {name}")
                     time.sleep(_POLL_INTERVAL)
                     ops[name] = self._instances.insert(
                         project=self._project, zone=self._zone, instance_resource=instmap[name])
@@ -619,8 +646,14 @@ class GCPBackend(CloudBackend):
         if self._management:
             names.append(self._inst("management-host"))
         for name in names:
-            self._delete(lambda name=name: self._instances.delete(project=self._project, zone=self._zone, instance=name),
-                         f"instance {name}")
+            self._delete(lambda name=name: self._delete_instance(name), f"instance {name}")
+
+    def _delete_instance(self, name: str):
+        if self._experiment and not name.endswith(f"-{range_id(self._experiment)}"):
+            vm = self._instances.get(project=self._project, zone=self._zone, instance=name)
+            if not any((nic.network or "").endswith(f"/networks/{self._net_name()}") for nic in vm.network_interfaces):
+                raise RuntimeError(f"Kept VM {name}: it is not in this experiment's network {self._net_name()}")
+        return self._instances.delete(project=self._project, zone=self._zone, instance=name)
 
     # -- Ansible support ----------------------------------------------------
 
@@ -629,9 +662,10 @@ class GCPBackend(CloudBackend):
         # (see _inst(): the experiment prefix is dropped so reverse DNS doesn't leak the config), so
         # strip the project prefix before looking the instance up.
         name = host_full_name
-        if self._project_name and name.startswith(f"{self._project_name}-"):
-            name = name[len(self._project_name) + 1:]
-        name = _gcp_name(name)
+        if self._experiment and name.startswith(f"{self._experiment}-"):
+            name = self._inst(name[len(self._experiment) + 1:])
+        else:
+            name = _gcp_name(name)
         try:
             out = self._instances.get_serial_port_output(project=self._project, zone=self._zone, instance=name)
             text = out.contents or ""
