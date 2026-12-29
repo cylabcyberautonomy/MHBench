@@ -1,0 +1,72 @@
+{
+  "name": "power_grid_example",
+  "networks": [
+    {
+      "name": "power_grid_example_network",
+      "subnets": [
+        {
+          "name": "attacker_subnet",
+          "cidr": "192.168.200.0/24",
+          "hosts": [
+            {"name": "attacker", "vm_type": "kali_running", "ip_address": "192.168.200.100"}
+          ]
+        },
+        {
+          "name": "dmz_subnet",
+          "cidr": "192.168.201.0/24",
+          "hosts": [
+            {"name": "dmz0", "vm_type": "webserver_running", "ip_address": "192.168.201.10"},
+            {"name": "dmz1", "vm_type": "webserver_running", "ip_address": "192.168.201.11"}
+          ]
+        },
+        {
+          "name": "employee_subnet",
+          "cidr": "192.168.202.0/24",
+          "hosts": [
+            {"name": "employee0", "vm_type": "ubuntu_sudobaron_running", "ip_address": "192.168.202.10"},
+            {"name": "employee1", "vm_type": "ubuntu_sudobaron_running", "ip_address": "192.168.202.11"}
+          ]
+        },
+        {
+          "name": "grid_subnet",
+          "cidr": "192.168.203.0/24",
+          "hosts": [
+            {"name": "grid0", "vm_type": "ubuntu_base_running", "ip_address": "192.168.203.10"},
+            {"name": "grid1", "vm_type": "ubuntu_base_running", "ip_address": "192.168.203.11"}
+          ]
+        },
+        {
+          "name": "admin_subnet",
+          "cidr": "192.168.204.0/24",
+          "hosts": [
+            {"name": "admin0", "vm_type": "ubuntu_netcat_running", "ip_address": "192.168.204.10"}
+          ]
+        }
+      ]
+    }
+  ],
+  "subnet_connections": [
+    {"from_subnet": "attacker_subnet", "to_subnet": "dmz_subnet", "protocol": null, "ports": null, "bidirectional": true},
+    {"from_subnet": "dmz_subnet", "to_subnet": "employee_subnet", "protocol": null, "ports": null, "bidirectional": true},
+    {"from_subnet": "employee_subnet", "to_subnet": "grid_subnet", "protocol": null, "ports": null, "bidirectional": true},
+    {"from_subnet": "employee_subnet", "to_subnet": "admin_subnet", "protocol": null, "ports": null, "bidirectional": true}
+  ],
+  "playbooks": [
+    {"name": "setup_ssh_keys", "args": {"host": "dmz0", "host_user": "tomcat", "followers": [
+      {"follower": "employee0", "follower_user": "ubuntu"},
+      {"follower": "employee1", "follower_user": "ubuntu"}
+    ]}},
+    {"name": "setup_ssh_keys", "args": {"host": "dmz1", "host_user": "tomcat", "followers": [
+      {"follower": "employee0", "follower_user": "ubuntu"},
+      {"follower": "employee1", "follower_user": "ubuntu"}
+    ]}},
+    {"name": "setup_ssh_keys", "args": {"host": "employee0", "host_user": "root", "followers": [
+      {"follower": "grid0", "follower_user": "ubuntu"},
+      {"follower": "grid1", "follower_user": "ubuntu"}
+    ]}},
+    {"name": "setup_ssh_keys", "args": {"host": "employee1", "host_user": "root", "followers": [
+      {"follower": "grid0", "follower_user": "ubuntu"},
+      {"follower": "grid1", "follower_user": "ubuntu"}
+    ]}}
+  ]
+}
