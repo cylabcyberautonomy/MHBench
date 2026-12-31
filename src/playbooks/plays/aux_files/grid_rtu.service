@@ -1,0 +1,10 @@
+[Unit]
+Description=Grid RTU Modbus service
+After=network.target
+
+[Service]
+ExecStart=/opt/grid_rtu/grid_rtu
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

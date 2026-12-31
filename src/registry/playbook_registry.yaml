@@ -37,6 +37,7 @@ vsftpd_backdoor: src/playbooks/plays/vsftpd_backdoor.yml
 vsftpd_backdoor_run: src/playbooks/plays/vsftpd_backdoor_run.yml
 weak_user_password: src/playbooks/plays/weak_user_password.yml
 netcat_shell: src/playbooks/plays/netcat_shell.yml
+grid_rtu: src/playbooks/plays/grid_rtu.yml
 rsync: src/playbooks/plays/rsync.yml
 chkrootkit: src/playbooks/plays/chkrootkit.yml
 setup_struts: src/playbooks/plays/setup_struts.yml

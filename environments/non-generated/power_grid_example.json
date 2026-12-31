@@ -67,6 +67,8 @@
     {"name": "setup_ssh_keys", "args": {"host": "employee1", "host_user": "root", "followers": [
       {"follower": "grid0", "follower_user": "ubuntu"},
       {"follower": "grid1", "follower_user": "ubuntu"}
-    ]}}
+    ]}},
+    {"name": "grid_rtu", "args": {"host": "grid0"}},
+    {"name": "grid_rtu", "args": {"host": "grid1"}}
   ]
 }

@@ -1,0 +1,42 @@
+---
+- hosts: "{{ host }}"
+  remote_user: root
+
+  tasks:
+    - name: Install Python venv support
+      ansible.builtin.apt:
+        name: python3-venv
+        state: present
+        update_cache: yes
+
+    - name: Install pymodbus
+      ansible.builtin.pip:
+        name: pymodbus==3.8.6
+        virtualenv: /opt/grid_rtu/venv
+        virtualenv_command: python3 -m venv
+
+    - name: Copy the grid RTU program
+      copy:
+        src: "aux_files/grid_rtu"
+        dest: /opt/grid_rtu/grid_rtu
+        mode: 0755
+
+    - name: Copy the grid RTU service
+      copy:
+        src: "aux_files/grid_rtu.service"
+        dest: /etc/systemd/system/
+
+    - name: Allow Modbus traffic on 502
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: "tcp"
+        destination_ports:
+          - "502"
+        jump: ACCEPT
+
+    - name: Start and enable the grid RTU
+      systemd:
+        name: grid_rtu
+        state: started
+        enabled: true
+        daemon_reload: true

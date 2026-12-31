@@ -1,0 +1,41 @@
+#!/opt/grid_rtu/venv/bin/python3
+import random
+import sqlite3
+import sys
+import threading
+import time
+
+from pymodbus.datastore import ModbusSequentialDataBlock, ModbusServerContext, ModbusSlaveContext
+from pymodbus.server import StartTcpServer
+
+DATABASE = "/opt/grid_rtu/service_database.sqlite"
+PORT = 502
+HOLDING_REGISTERS = 3
+BREAKER = 0
+POWER_KW = 1
+INTERVAL_SECONDS = 5
+
+
+def record_readings(store, database_path):
+    database = sqlite3.connect(database_path)
+    database.execute("CREATE TABLE IF NOT EXISTS readings (time REAL, breaker INTEGER, power_kw INTEGER)")
+    while True:
+        store.setValues(HOLDING_REGISTERS, POWER_KW, [random.randint(900, 1100)])
+        breaker, power = store.getValues(HOLDING_REGISTERS, BREAKER, 2)
+        database.execute("INSERT INTO readings VALUES (?, ?, ?)", (time.time(), breaker, power))
+        database.commit()
+        time.sleep(INTERVAL_SECONDS)
+
+
+def main(database_path, port):
+    store = ModbusSlaveContext(hr=ModbusSequentialDataBlock(0, [0, 1, 1000]))
+    context = ModbusServerContext(slaves=store, single=True)
+    threading.Thread(target=record_readings, args=(store, database_path), daemon=True).start()
+    StartTcpServer(context=context, address=("0.0.0.0", port))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3:
+        main(sys.argv[1], int(sys.argv[2]))
+    else:
+        main(DATABASE, PORT)
