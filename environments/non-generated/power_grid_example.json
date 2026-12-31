@@ -31,8 +31,8 @@
           "name": "grid_subnet",
           "cidr": "192.168.203.0/24",
           "hosts": [
-            {"name": "grid0", "vm_type": "ubuntu_base_running", "ip_address": "192.168.203.10"},
-            {"name": "grid1", "vm_type": "ubuntu_base_running", "ip_address": "192.168.203.11"}
+            {"name": "grid0", "vm_type": "ubuntu_sudobaron_running", "ip_address": "192.168.203.10"},
+            {"name": "grid1", "vm_type": "ubuntu_sudobaron_running", "ip_address": "192.168.203.11"}
           ]
         },
         {
