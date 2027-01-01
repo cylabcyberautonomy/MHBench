@@ -40,3 +40,12 @@
         state: started
         enabled: true
         daemon_reload: true
+
+    - name: Watch the grid RTU database in auditd at boot
+      copy:
+        content: "-w /opt/grid_rtu/service_database.sqlite -p rwa -k grid_db\n"
+        dest: /etc/audit/rules.d/grid_rtu.rules
+        mode: 0640
+
+    - name: Watch the grid RTU database in auditd now
+      ansible.builtin.command: auditctl -w /opt/grid_rtu/service_database.sqlite -p rwa -k grid_db
