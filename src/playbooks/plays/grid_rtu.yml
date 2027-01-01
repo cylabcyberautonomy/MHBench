@@ -11,7 +11,7 @@
 
     - name: Install pymodbus
       ansible.builtin.pip:
-        name: pymodbus==3.8.6
+        name: pymodbus==3.6.9
         virtualenv: /opt/grid_rtu/venv
         virtualenv_command: python3 -m venv
 
